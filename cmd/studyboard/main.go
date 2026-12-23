@@ -86,6 +86,7 @@ func main() {
 	registerFiles(mux, a, cache)
 	registerUpload(mux, a)
 	registerNotes(mux, a)
+	registerVideos(mux, a)
 	registerAgentRoutes(mux, NewAgentManager(abs, a.cfg.agentWrite))
 	mux.Handle("GET /", http.FileServerFS(web))
 	ln, e := net.Listen("tcp4", fmt.Sprintf("%s:%d", ip.String(), *port))

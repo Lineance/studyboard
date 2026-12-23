@@ -6,6 +6,7 @@ import katex from "rehype-katex";
 import { Download, Paperclip, SquarePen } from "lucide-react";
 import "katex/dist/katex.min.css";
 import { QuizBlock, QuizScope } from "./Quiz";
+import { VideosForNote } from "./Videos";
 
 const PDF = lazy(() => import("./Pdf"));
 export const base = (s: string) => s.split("/").pop()!;
@@ -134,6 +135,7 @@ function Note({
   }
   return (
     <article ref={ref}>
+      <VideosForNote path={path} />
       <QuizScope.Provider value={{ vault, path, files, open }}>
         <RichText text={body} files={files} open={open} />
       </QuizScope.Provider>

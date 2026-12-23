@@ -1,0 +1,72 @@
+.vid-dialog {
+  color: var(--text);
+  background: var(--surface);
+  width: min(880px, 96vw);
+  max-height: 90dvh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 16px 70px var(--shadow-pop);
+}
+.vid-dialog[open] { display: flex; flex-direction: column; }
+.vid-dialog::backdrop { background: #091e1a65; }
+.vid-head, .vid-source, .vid-group, .vid-clip, .vid-clip a, .vid-targets > div,
+.vid-footer, .vid-search, .vid-search label, .vid-saved > div:last-child {
+  display: flex; align-items: center; gap: 10px;
+}
+.vid-head, .vid-controls, .vid-footer { padding: 14px 22px; }
+.vid-head { font-size: 18px; color: var(--accent-text); padding-bottom: 0; }
+.vid-source { flex-wrap: wrap; }
+.vid-source select { max-width: 38%; }
+.vid-source input, .vid-search input:not([type=checkbox]), .vid-targets select {
+  flex: 1; min-width: 0;
+}
+.vid-dialog :is(input:not([type=checkbox]),select,textarea) {
+  background: var(--surface-2); color: var(--text); font: inherit;
+  padding: 10px; border: 1px solid var(--border-strong); border-radius: 8px;
+}
+.vid-dialog textarea { width: 100%; margin-top: 8px; height: 84px; }
+.vid-dialog details, .vid-search { margin-top: 12px; font-size: 13px; color: var(--text-soft); }
+.vid-dialog summary, .vid-attached summary { cursor: pointer; }
+.vid-list { min-height: 0; overflow: auto; padding: 0 22px; border-top: 1px solid var(--border); }
+.vid-empty { margin: 34px auto; max-width: 370px; text-align: center; line-height: 1.8; color: var(--muted); }
+.vid-empty strong { display: block; color: var(--text); font-size: 17px; }
+.vid-empty svg.lucide { width: 36px; height: 36px; color: var(--accent-text); }
+.vid-map { display: grid; grid-template-columns: 1.4fr 1fr; align-items: center; gap: 10px; }
+.vid-map, .vid-saved { padding: 12px 0; border-bottom: 1px solid var(--row-line); }
+.vid-map b { margin-right: 6px; }
+.vid-map a, .vid-clip a { text-decoration: none; overflow-wrap: anywhere; }
+.vid-map a:hover, .vid-clip a:hover { text-decoration: underline; }
+.vid-targets { min-width: 0; display: grid; gap: 4px; }
+.vid-dialog .vid-targets select { font-size: 13px; padding: 8px; }
+.vid-map time, .vid-clip time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vid-group { padding: 9px 0; background: var(--surface); position: sticky; top: 0; }
+.vid-group button, .vid-saved > div:last-child button { background: var(--accent-tint); color: var(--accent-text); }
+.vid-saved > div:last-child { flex-wrap: wrap; margin-top: 5px; }
+.vid-saved > div:last-child button { padding: 4px 9px; }
+.vid-attached { padding: 12px 16px; margin-bottom: 20px; border: 1px solid var(--border); border-radius: 12px; font-size: 14px; }
+.vid-attached summary { color: var(--accent-text); font-weight: 600; }
+.vid-attached details { border-top: 1px solid var(--border); margin-top: 9px; padding-top: 9px; }
+.vid-attached details summary { color: var(--text-soft); }
+.vid-attached .vid-clip { padding-left: 6px; }
+.vid-attached .vid-clip + .vid-clip { border-top: 1px solid var(--row-line); }
+.vid-attached time { white-space: nowrap; }
+.vid-clip { padding: 6px 0; line-height: 1.5; justify-content: space-between; }
+.vid-clip button, .vid-footer button { flex-shrink: 0; }
+.vid-clip button { border: 1px solid var(--border); padding: 6px 9px; }
+.vid-clip button[aria-pressed=true] { background: var(--ok-bg); color: var(--ok-text); }
+.vid-footer { justify-content: space-between; border-top: 1px solid var(--border); }
+.vid-footer div div { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.vid-error { color: var(--danger-text); padding: 8px; background: var(--danger-bg); }
+@media (max-width: 720px) {
+  .vid-head, .vid-controls, .vid-footer { padding: 10px 12px; }
+  .vid-source select { width: 100%; max-width: none; }
+  .vid-map { grid-template-columns: minmax(0,1fr); }
+  .vid-list { padding: 0 12px; }
+  .vid-clip a svg:last-child { display: none; }
+  header:has(button[title="视频课程"]) button { padding: 5px; }
+}
+@media (max-width: 470px) {
+  header:has(button[title="视频课程"]) strong { display: none; }
+  .vid-clip a { flex-wrap: wrap; gap: 5px; }
+}

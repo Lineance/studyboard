@@ -58,6 +58,13 @@ Add a fenced block to a Markdown note. Use 2–8 plain-text options and a one-ba
 ```
 
 Submit to reveal the explanation, retry or open the next note. The browser remembers results per Vault, note path and source line. Moving the block or changing the question, choices or answer resets the displayed score. Attempts leave mastery unchanged. Answers remain visible in the Markdown source.
+## Video courses
+
+Open 视频, select a course and paste a full Bilibili video URL or BV ID. Only the BV ID is sent to Bilibili to request public part metadata. Expand short URLs in a browser first. If lookup fails, enter one title per line, optionally prefixed with a number such as `P3 Probability`. A nonempty manual list takes precedence.
+
+Review the local title matches, adjust the course, chapter or concept targets, and use + to assign multiple notes. Unassigned parts are skipped. Open links on Bilibili and mark them watched manually. Reimporting the same BV in the same course replaces its entries after confirmation and preserves matches and progress by cid, or by part number for manual lists.
+
+Include the hidden Vault file `.studyboard-videos.json` in backups. An optional two-column Markdown table in the course's `视频匹配词.md` can associate unique note titles or Vault-relative paths with comma-separated keywords.
 
 ## Agent
 
