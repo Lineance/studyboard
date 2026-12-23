@@ -3,9 +3,8 @@ package main
 // harness.go — agent transport adapters.
 //
 // Roles live in the hc template registry (file-state). Backends with a
-// dedicated adapter (pi rpc) run hc-hosted and speak their protocol over the
-// attached raw stream; everything else goes through hc-native run/send/wait/
-// read/interrupt. Both paths implement Harness.
+// dedicated adapter use an attached RPC stream (Pi) or one hc terminal per
+// JSONL turn (Codex, DSH). Other templates use hc-native run/send/read.
 
 import (
 	"encoding/json"

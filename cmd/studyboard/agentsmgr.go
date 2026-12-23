@@ -26,11 +26,12 @@ type RoleInfo struct {
 	Command     []string `json:"-"`
 	Body        string   `json:"-"`
 	ReadOnly    bool     `json:"read_only"`
-	Dedicated   bool     `json:"-"` // command starts with pi
+	Dedicated   bool     `json:"-"` // structured protocol instead of screen extraction
 }
 
 // agentInstance is one (role x dir) instance.
 type agentInstance struct {
+	mu     sync.Mutex // publishes the harness to concurrent stop requests
 	role   RoleInfo
 	dir    string // vault-relative ("." = root)
 	term   string // hc terminal name
@@ -74,10 +75,11 @@ func (m *AgentManager) Roles() ([]RoleInfo, error) {
 		if len(role.Command) == 0 {
 			continue
 		}
-		role.Dedicated = role.Command[0] == "pi"
+		jsonl := jsonlBackend(role.Command) != ""
+		role.Dedicated = role.Command[0] == "pi" || jsonl
 		// read-only detection across common backend flags.
 		joined := " " + t.Command + " "
-		role.ReadOnly = strings.Contains(joined, " -t read ") || strings.Contains(joined, " -nt ") ||
+		role.ReadOnly = jsonl || strings.Contains(joined, " -t read ") || strings.Contains(joined, " -nt ") ||
 			strings.Contains(joined, " -nbt ") || strings.Contains(joined, "--no-tools ") ||
 			strings.Contains(joined, " --sandbox read-only ")
 		role.Body = loadTemplateBody(t.Name)
@@ -154,6 +156,9 @@ func (m *AgentManager) instance(role RoleInfo, dir string) *agentInstance {
 
 // harnessFor picks the adapter: dedicated when available, hc otherwise.
 func (m *AgentManager) harnessFor(role RoleInfo) (Harness, error) {
+	if jsonlBackend(role.Command) != "" {
+		return &jsonlHarness{host: m.client(), command: role.Command}, nil
+	}
 	if role.Dedicated {
 		return NewPiHarness(m.client())
 	}
@@ -221,6 +226,7 @@ func (m *AgentManager) runTurn(in *agentInstance, prompt string) (map[string]any
 				return out, nil
 			}
 		case <-deadline:
+			in.h.Abort()
 			return nil, errors.New("agent 回复超时（10 分钟），可停止后重试")
 		}
 	}
@@ -333,17 +339,22 @@ func registerAgentRoutes(mux *http.ServeMux, m *AgentManager) {
 			return
 		}
 		defer inst.busy.Store(false)
+		inst.mu.Lock()
 		if inst.h == nil {
 			h, err := m.harnessFor(*role)
 			if err != nil {
+				inst.mu.Unlock()
 				http.Error(w, err.Error(), 503)
 				return
 			}
 			inst.h = h
 		}
+		inst.mu.Unlock()
+		primed := inst.primed
 		prompt := compose(inst, in.Message, refs)
 		out, err := m.runTurn(inst, prompt)
 		if err != nil {
+			inst.primed = primed
 			http.Error(w, err.Error(), 502)
 			return
 		}
@@ -360,11 +371,17 @@ func registerAgentRoutes(mux *http.ServeMux, m *AgentManager) {
 			return
 		}
 		inst := m.find(in.Role, in.Dir)
-		if inst == nil || inst.h == nil {
+		var h Harness
+		if inst != nil {
+			inst.mu.Lock()
+			h = inst.h
+			inst.mu.Unlock()
+		}
+		if h == nil {
 			respond(w, map[string]any{"stopped": false})
 			return
 		}
-		if err := inst.h.Abort(); err != nil {
+		if err := h.Abort(); err != nil {
 			http.Error(w, err.Error(), 500)
 			return
 		}
@@ -385,6 +402,11 @@ func registerAgentRoutes(mux *http.ServeMux, m *AgentManager) {
 			respond(w, map[string]any{"reset": true})
 			return
 		}
+		if !inst.busy.CompareAndSwap(false, true) {
+			http.Error(w, "请先停止当前回答。", 409)
+			return
+		}
+		defer inst.busy.Store(false)
 		inst.primed = false
 		if inst.h != nil {
 			inst.h.NewSession()
