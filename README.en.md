@@ -48,7 +48,7 @@ types:
 
 Click Agent in the toolbar to talk with the study assistant: explanations, problem solving and step checking share one entry, grounded in Vault material with cited sources. Use @ to search chapter folders, notes or files — type `@条件概率#定义` or `@讲义.pdf#2` and pick a match; up to 12 references per turn. Referencing a file inside a course binds the conversation to that course automatically.
 
-Sessions continue per course directory: with a course scope selected, the assistant runs inside that directory and follow-ups continue the same session via `--continue`. Only a new conversation starts a new thread. Refreshing the page clears the on-screen transcript; restarting the server invalidates old session tokens.
+Sessions are separate per role and course directory. Refreshing clears the visible transcript. Use New chat to reset the selected session.
 
 | Flag | Behavior |
 | --- | --- |
@@ -56,7 +56,13 @@ Sessions continue per course directory: with a course scope selected, the assist
 | `-agent off` | Disable model requests; material, upload and mastery editing remain. |
 | `-agent-write` | Additionally enable the ingest/curator roles, which run with write-capable tools and may modify files. |
 
-Roles are hc templates (file-state, freely editable): templates whose `command:` starts with `pi` take the dedicated rpc adapter (streaming, structured abort); all other backends are driven through hc-native run/send. Agent processes are hosted by hc and reconnected automatically after a restart. With `-agent-write`, the role dropdown exposes the write roles. Verify answers and citations yourself; state the scope clearly and back up before asking for reorganization.
+All roles are hc templates and all processes run under hc. Pi uses RPC, the templates below use JSONL, and other commands use hc run/send. Verify answers and citations and back up before enabling writes.
+
+### Codex and DeepSeek Harness
+
+Copy `hc-templates/study-codex.md` or `hc-templates/study-dsh.md` to the hc template directory (`~/.config/herdr-core/templates/` or `%APPDATA%\herdr-core\templates\` on Windows). Refresh and select the role. Make sure hc can find `sh` (Git Bash on Windows) and the CLI on PATH. Configure authentication and a model in that environment first. DSH headless settings can differ from the desktop app.
+
+Keep the example command and argument order. For Codex installations requiring daemon-free execution, use `codex --no-daemon exec --sandbox read-only --json`. Both adapters are read-only. Each turn runs under hc with input and JSONL output in a temporary directory removed after the turn. A crash may leave temporary files behind. Session IDs live in memory and reset on server restart.
 
 ## Mobile access
 
