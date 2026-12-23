@@ -312,9 +312,10 @@ function Explorer() {
 }
 
 function Viewer({ params }: { params: { path: string; anchor?: string } }) {
-  const { files, open, overview, refresh, settings } = useContext(Vault);
+  const { id, files, open, overview, refresh, settings } = useContext(Vault);
   return (
     <Reader
+      vault={id}
       meta={
         <Metadata path={params.path} overview={overview} open={open} refresh={refresh} />
       }

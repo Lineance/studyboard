@@ -5,6 +5,7 @@ import gfm from "remark-gfm";
 import katex from "rehype-katex";
 import { Download, Paperclip, SquarePen } from "lucide-react";
 import "katex/dist/katex.min.css";
+import { QuizBlock, QuizScope } from "./Quiz";
 
 const PDF = lazy(() => import("./Pdf"));
 export const base = (s: string) => s.split("/").pop()!;
@@ -18,6 +19,7 @@ export const kind = (s: string) =>
         : "other";
 
 type Props = {
+  vault: string;
   path: string;
   anchor?: string;
   files: string[];
@@ -26,6 +28,7 @@ type Props = {
   editorFont: number;
 };
 function Note({
+  vault,
   url,
   files,
   open,
@@ -131,7 +134,9 @@ function Note({
   }
   return (
     <article ref={ref}>
-      <RichText text={body} files={files} open={open} />
+      <QuizScope.Provider value={{ vault, path, files, open }}>
+        <RichText text={body} files={files} open={open} />
+      </QuizScope.Provider>
     </article>
   );
 }
@@ -139,7 +144,7 @@ export const RichText = memo(function RichText({
   text,
   files,
   open,
-}: Omit<Props, "path" | "refresh" | "editorFont"> & { text: string }) {
+}: Pick<Props, "files" | "open"> & { text: string }) {
   const source = text
     .replace(/^\$\$([^\n$]+)\$\$[ \t]*$/gm, (_, body) =>
       ["$$", body, "$$"].join("\n"),
@@ -161,6 +166,7 @@ export const RichText = memo(function RichText({
       remarkPlugins={[gfm, math]}
       rehypePlugins={[katex]}
       components={{
+        pre: QuizBlock,
         blockquote: ({ node, children }) => {
           const raw = source.slice(
             node?.position?.start.offset,
@@ -249,6 +255,7 @@ export const RichText = memo(function RichText({
 });
 
 export function Reader({
+  vault,
   path,
   anchor,
   files,
@@ -281,6 +288,7 @@ export function Reader({
       {meta}
       {type === "note" ? (
         <Note
+          vault={vault}
           key={path + "#" + anchor}
           path={path}
           anchor={anchor}
