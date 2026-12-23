@@ -131,13 +131,10 @@ func (m *AgentManager) Courses() []courseEntry {
 	return courses
 }
 
-// problem reports the first missing environment piece.
+// problem checks shared prerequisites. NewPiHarness checks pi only for Pi roles.
 func (m *AgentManager) problem() string {
 	if _, err := exec.LookPath("hc"); err != nil {
 		return "未找到本地 Agent 服务。请查看 README 的启动说明。"
-	}
-	if _, err := exec.LookPath("pi"); err != nil {
-		return "未找到 pi 命令行，请检查安装及 PATH。"
 	}
 	return ""
 }
