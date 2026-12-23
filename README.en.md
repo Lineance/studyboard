@@ -44,6 +44,21 @@ types:
   lab: {view: deadline, date_field: report_at, collect_tasks: true}
 ```
 
+## Interactive quizzes
+
+Add a fenced block to a Markdown note. Use 2–8 plain-text options and a one-based `answer`. An optional `next` field can point to the next note by its full Vault-relative path including `.md`.
+
+```quiz
+{
+  "question": "3 × 4 = ?",
+  "options": ["7", "12", "16"],
+  "answer": 2,
+  "explanation": "4 + 4 + 4 = 12"
+}
+```
+
+Submit to reveal the explanation, retry or open the next note. The browser remembers results per Vault, note path and source line. Moving the block or changing the question, choices or answer resets the displayed score. Attempts leave mastery unchanged. Answers remain visible in the Markdown source.
+
 ## Agent
 
 Click Agent in the toolbar to talk with the study assistant: explanations, problem solving and step checking share one entry, grounded in Vault material with cited sources. Use @ to search chapter folders, notes or files — type `@条件概率#定义` or `@讲义.pdf#2` and pick a match; up to 12 references per turn. Referencing a file inside a course binds the conversation to that course automatically.
