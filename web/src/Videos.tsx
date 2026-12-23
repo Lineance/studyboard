@@ -167,6 +167,7 @@ function VideoManager({ current, close, open }: {
     (n.view === "chapter" || n.view === "concept"))
     .sort((a,b) => a.path.localeCompare(b.path, "zh-CN", { numeric: true }));
   const options = notes[course] ? [notes[course], ...topics] : [];
+  const editing = rows.length > 0;
   const selected = rows.filter(r => r.targets.some(Boolean));
   const missing = rows.length - selected.length;
   const noResults = editing
@@ -209,7 +210,6 @@ function VideoManager({ current, close, open }: {
     }
   }
 
-  const editing = rows.length > 0;
   return <dialog className="vid-dialog" ref={dialog} aria-label="视频课程"
     onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
     <div className="vid-head">
