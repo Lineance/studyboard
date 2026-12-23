@@ -44,6 +44,14 @@ types:
   lab: {view: deadline, date_field: report_at, collect_tasks: true}
 ```
 
+## Video courses
+
+Open 视频, select a course and paste a full Bilibili video URL or BV ID. Only the BV ID is sent to Bilibili to request public part metadata. Expand short URLs in a browser first. If lookup fails, enter one title per line, optionally prefixed with a number such as `P3 Probability`. A nonempty manual list takes precedence.
+
+Review the local title matches, adjust the course, chapter or concept targets, and use + to assign multiple notes. Unassigned parts are skipped. Open links on Bilibili and mark them watched manually. Reimporting the same BV in the same course replaces its entries after confirmation and preserves matches and progress by cid, or by part number for manual lists.
+
+Include the hidden Vault file `.studyboard-videos.json` in backups. An optional two-column Markdown table in the course's `视频匹配词.md` can associate unique note titles or Vault-relative paths with comma-separated keywords.
+
 ## Agent
 
 Click Agent in the toolbar to talk with the study assistant: explanations, problem solving and step checking share one entry, grounded in Vault material with cited sources. Use @ to search chapter folders, notes or files — type `@条件概率#定义` or `@讲义.pdf#2` and pick a match; up to 12 references per turn. Referencing a file inside a course binds the conversation to that course automatically.

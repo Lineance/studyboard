@@ -31,6 +31,7 @@ import {
   X,
 } from "lucide-react";
 import { Reader, base, kind } from "./Reader";
+import { VideoButton, VideoProvider } from "./Videos";
 import "dockview-react/dist/styles/dockview.css";
 import "./style.css";
 import { Agent, useChat, uploadFile } from "./Agent";
@@ -687,6 +688,7 @@ function App() {
   }, []);
   if (!vault) return <div className="start">{msg || "正在读取文件库…"}</div>;
   return (
+    <VideoProvider key={vault.id} notes={vault.overview.notes} files={vault.files}>
     <Vault.Provider
       value={{
         ...vault,
@@ -717,6 +719,7 @@ function App() {
           </button>
         </nav>
         <i />
+        <VideoButton current={current} open={open} />
         <button title="Agent" onClick={chatPane}>
           <MessagesSquare />
           Agent
@@ -939,6 +942,7 @@ function App() {
         </button>
       )}
     </Vault.Provider>
+    </VideoProvider>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

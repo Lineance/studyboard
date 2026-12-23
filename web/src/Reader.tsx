@@ -5,6 +5,7 @@ import gfm from "remark-gfm";
 import katex from "rehype-katex";
 import { Download, Paperclip, SquarePen } from "lucide-react";
 import "katex/dist/katex.min.css";
+import { VideosForNote } from "./Videos";
 
 const PDF = lazy(() => import("./Pdf"));
 export const base = (s: string) => s.split("/").pop()!;
@@ -131,6 +132,7 @@ function Note({
   }
   return (
     <article ref={ref}>
+      <VideosForNote path={path} />
       <RichText text={body} files={files} open={open} />
     </article>
   );
