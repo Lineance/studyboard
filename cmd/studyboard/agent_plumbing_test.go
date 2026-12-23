@@ -2,10 +2,34 @@ package main
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 )
+
+func TestNonPiRoleWithoutPi(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	hc := "hc"
+	if runtime.GOOS == "windows" {
+		hc += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(dir, hc), nil, 0755); err != nil {
+		t.Fatal(err)
+	}
+	m := NewAgentManager(dir, false)
+	if problem := m.problem(); problem != "" {
+		t.Fatalf("hc-only setup blocked: %s", problem)
+	}
+	if _, err := m.harnessFor(RoleInfo{Command: []string{"codex", "--sandbox", "read-only"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.harnessFor(RoleInfo{Dedicated: true, Command: []string{"pi"}}); err == nil {
+		t.Fatal("expected missing pi to block the Pi role")
+	}
+}
 
 func TestParseRPCEvent(t *testing.T) {
 	type caseT struct {
