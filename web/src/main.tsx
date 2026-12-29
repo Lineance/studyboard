@@ -222,13 +222,41 @@ function Explorer() {
   const { files, open: openFile, overview } = useContext(Vault);
   const [query, set] = useState("");
   const [deferredQuery, setDeferredQuery] = useState("");
+  const courses = Object.values(overview.notes)
+    .filter((n) => n.view === "course")
+    .map((n) => ({
+      dir: n.path.slice(0, n.path.lastIndexOf("/")),
+      title: n.title || pretty(n.path.split("/").slice(-2, -1)[0]),
+    }))
+    .sort((a, b) => natural(a.title, b.title));
+  // 固定课程：选中后目录只显示该课程，选择跨会话记住。
+  const [course, setCourse] = useState(() => {
+    try {
+      return localStorage.getItem("sb.explorer.course") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  function pickCourse(dir: string) {
+    setCourse(dir);
+    try {
+      localStorage.setItem("sb.explorer.course", dir);
+    } catch {}
+  }
   useEffect(() => {
     const timer = setTimeout(() => setDeferredQuery(query), 200);
     return () => clearTimeout(timer);
   }, [query]);
+  const search = !!deferredQuery;
+  const scoped =
+    !!course &&
+    !search &&
+    files.some((f) => f.startsWith(course + "/"));
   const results = deferredQuery
     ? files.filter((p) => p.toLowerCase().includes(deferredQuery.toLowerCase()))
-    : files;
+    : scoped
+      ? files.filter((p) => p.startsWith(course + "/"))
+      : files;
   const content: string[] = [];
   const work: string[] = [];
   const loose: string[] = [];
@@ -238,13 +266,32 @@ function Explorer() {
     else if (WORK_DIRS.has(p.slice(0, slash))) work.push(p);
     else content.push(p);
   }
-  const search = !!deferredQuery;
+  const tree = buildTree(content);
   return (
     <div className="explorer">
       <div className="row">
         <strong>文件库</strong>
-        <small>{files.length}</small>
+        <small>{search || scoped ? results.length : files.length}</small>
         <i />
+      </div>
+      <div className="coursebar">
+        <button
+          className={scoped || search ? "" : "active"}
+          title="显示全部内容"
+          onClick={() => pickCourse("")}
+        >
+          全部
+        </button>
+        {courses.map((c) => (
+          <button
+            key={c.dir}
+            className={course === c.dir && !search ? "active" : ""}
+            title={"固定到 " + c.title}
+            onClick={() => pickCourse(course === c.dir ? "" : c.dir)}
+          >
+            {c.title}
+          </button>
+        ))}
       </div>
       <label className="search">
         <Search />
@@ -259,17 +306,26 @@ function Explorer() {
         {!results.length && (
           <p>{query ? "没有匹配的文件" : "上传一份笔记或课件开始学习。"}</p>
         )}
-        {content.length > 0 &&
-          Array.from(buildTree(content).dirs.values()).map((d) => (
-            <DirNode
-              key={d.path}
-              node={d}
-              depth={0}
-              openFile={openFile}
-              overview={overview}
-              forceOpen={search}
-            />
-          ))}
+        {content.length > 0 && (
+          <>
+            {tree.files
+              .filter((f) => !isMeta(f))
+              .sort((a, b) => natural(base(a), base(b)))
+              .map((f) => (
+                <FileRow key={f} path={f} depth={0} openFile={openFile} overview={overview} />
+              ))}
+            {Array.from(tree.dirs.values()).map((d) => (
+              <DirNode
+                key={d.path}
+                node={d}
+                depth={0}
+                openFile={openFile}
+                overview={overview}
+                forceOpen={search || !!scoped}
+              />
+            ))}
+          </>
+        )}
         {loose.length > 0 && (
           <details
             className="tdir"
