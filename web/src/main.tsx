@@ -29,6 +29,7 @@ import {
   Moon,
   Sun,
   X,
+  Timer,
 } from "lucide-react";
 import { Reader, base, kind } from "./Reader";
 import { VideoButton, VideoProvider } from "./Videos";
@@ -37,6 +38,7 @@ import "./style.css";
 import { Agent, useChat, uploadFile } from "./Agent";
 
 import { Schedule, Metadata, MASTERY, type Summary, type Settings } from "./Schedule";
+import { Countdown } from "./Countdown";
 const small = matchMedia("(max-width: 720px)");
 const scheme = matchMedia("(prefers-color-scheme: dark)");
 type Theme = "auto" | "light" | "dark";
@@ -220,13 +222,41 @@ function Explorer() {
   const { files, open: openFile, overview } = useContext(Vault);
   const [query, set] = useState("");
   const [deferredQuery, setDeferredQuery] = useState("");
+  const courses = Object.values(overview.notes)
+    .filter((n) => n.view === "course")
+    .map((n) => ({
+      dir: n.path.slice(0, n.path.lastIndexOf("/")),
+      title: n.title || pretty(n.path.split("/").slice(-2, -1)[0]),
+    }))
+    .sort((a, b) => natural(a.title, b.title));
+  // 固定课程：选中后目录只显示该课程，选择跨会话记住。
+  const [course, setCourse] = useState(() => {
+    try {
+      return localStorage.getItem("sb.explorer.course") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  function pickCourse(dir: string) {
+    setCourse(dir);
+    try {
+      localStorage.setItem("sb.explorer.course", dir);
+    } catch {}
+  }
   useEffect(() => {
     const timer = setTimeout(() => setDeferredQuery(query), 200);
     return () => clearTimeout(timer);
   }, [query]);
+  const search = !!deferredQuery;
+  const scoped =
+    !!course &&
+    !search &&
+    files.some((f) => f.startsWith(course + "/"));
   const results = deferredQuery
     ? files.filter((p) => p.toLowerCase().includes(deferredQuery.toLowerCase()))
-    : files;
+    : scoped
+      ? files.filter((p) => p.startsWith(course + "/"))
+      : files;
   const content: string[] = [];
   const work: string[] = [];
   const loose: string[] = [];
@@ -236,13 +266,32 @@ function Explorer() {
     else if (WORK_DIRS.has(p.slice(0, slash))) work.push(p);
     else content.push(p);
   }
-  const search = !!deferredQuery;
+  const tree = buildTree(content);
   return (
     <div className="explorer">
       <div className="row">
         <strong>文件库</strong>
-        <small>{files.length}</small>
+        <small>{search || scoped ? results.length : files.length}</small>
         <i />
+      </div>
+      <div className="coursebar">
+        <button
+          className={scoped || search ? "" : "active"}
+          title="显示全部内容"
+          onClick={() => pickCourse("")}
+        >
+          全部
+        </button>
+        {courses.map((c) => (
+          <button
+            key={c.dir}
+            className={course === c.dir && !search ? "active" : ""}
+            title={"固定到 " + c.title}
+            onClick={() => pickCourse(course === c.dir ? "" : c.dir)}
+          >
+            {c.title}
+          </button>
+        ))}
       </div>
       <label className="search">
         <Search />
@@ -257,17 +306,26 @@ function Explorer() {
         {!results.length && (
           <p>{query ? "没有匹配的文件" : "上传一份笔记或课件开始学习。"}</p>
         )}
-        {content.length > 0 &&
-          Array.from(buildTree(content).dirs.values()).map((d) => (
-            <DirNode
-              key={d.path}
-              node={d}
-              depth={0}
-              openFile={openFile}
-              overview={overview}
-              forceOpen={search}
-            />
-          ))}
+        {content.length > 0 && (
+          <>
+            {tree.files
+              .filter((f) => !isMeta(f))
+              .sort((a, b) => natural(base(a), base(b)))
+              .map((f) => (
+                <FileRow key={f} path={f} depth={0} openFile={openFile} overview={overview} />
+              ))}
+            {Array.from(tree.dirs.values()).map((d) => (
+              <DirNode
+                key={d.path}
+                node={d}
+                depth={0}
+                openFile={openFile}
+                overview={overview}
+                forceOpen={search || !!scoped}
+              />
+            ))}
+          </>
+        )}
         {loose.length > 0 && (
           <details
             className="tdir"
@@ -362,9 +420,14 @@ function Home() {
 function Planner() {
   return <Schedule {...useContext(Vault)} page="planner" />;
 }
+function CountdownPanel() {
+  const v = useContext(Vault);
+  return v ? <Countdown {...v} /> : null;
+}
 const components = {
   home: Home,
   planner: Planner,
+  countdown: CountdownPanel,
   agent: AgentPanel,
   explorer: Explorer,
   viewer: (p: IDockviewPanelProps) => (
@@ -406,7 +469,7 @@ function App() {
   const [current, show] = useState("");
   const [anchor, locate] = useState("");
   const [inChat, chooseChat] = useState(false);
-  const [page, navigate] = useState<"home" | "planner" | null>(null);
+  const [page, navigate] = useState<"home" | "planner" | "countdown" | null>(null);
   const [recent, remember] = useState<string[]>([]);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [dark, setDark] = useState(scheme.matches);
@@ -425,7 +488,7 @@ function App() {
   const started = useRef(false);
   const lastScan = useRef("");
   const chat = useChat();
-  function go(to: "home" | "planner") {
+  function go(to: "home" | "planner" | "countdown") {
     chooseChat(false);
     navigate(to);
     show("");
@@ -440,7 +503,7 @@ function App() {
     const ref = a.panels.find((p) => p.id !== "files" && p.id !== "agent");
     a.addPanel({
       id: to,
-      title: to === "home" ? "首页" : "规划",
+      title: to === "home" ? "首页" : to === "planner" ? "规划" : "倒计时",
       component: to,
       position: ref
         ? { referencePanel: ref.id, direction: "within" }
@@ -585,7 +648,11 @@ function App() {
       const active = api.current?.activePanel;
       if (active) {
         navigate(
-          active.id === "home" || active.id === "planner" ? active.id : null,
+          active.id === "home" ||
+          active.id === "planner" ||
+          active.id === "countdown"
+            ? (active.id as "home" | "planner" | "countdown")
+            : null,
         );
         chooseChat(active.id === "agent");
         locate(active.params?.anchor || "");
@@ -718,6 +785,10 @@ function App() {
             <CalendarDays />
             <span>规划</span>
           </button>
+          <button title="考试倒计时" onClick={() => go("countdown")}>
+            <Timer />
+            <span>倒计时</span>
+          </button>
         </nav>
         <i />
         <VideoButton current={current} open={open} />
@@ -829,6 +900,8 @@ function App() {
             <Home />
           ) : page === "planner" ? (
             <Planner />
+          ) : page === "countdown" ? (
+            <CountdownPanel />
           ) : current ? (
             <Viewer key={current} params={{ path: current, anchor }} />
           ) : (

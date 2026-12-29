@@ -28,6 +28,43 @@ type Props = {
   refresh: () => void;
   editorFont: number;
 };
+// Resolve a wiki-link the way Obsidian and tools/linkcheck.py do: exact
+// vault path first, then relative to the current note's folder, then a
+// suffix match anywhere in the vault. Ties are ranked by shared directory
+// depth with the current note (nearest course wins), so bare basenames
+// like [[期末考试]] resolve inside their own course. Returns best-first.
+export function resolveWiki(
+  files: string[],
+  notePath: string | undefined,
+  target: string,
+): string[] {
+  const t = target.trim().replace(/\\+$/, "");
+  const norm = (s: string) => s.replace(/\.md$/i, "");
+  const eq = (a: string, b: string) => a === b || norm(a) === norm(b);
+  let hit = files.filter((p) => eq(p, t));
+  if (hit.length === 0 && notePath) {
+    const dir = notePath.split("/").slice(0, -1).join("/");
+    if (dir) hit = files.filter((p) => eq(p, dir + "/" + t));
+  }
+  if (hit.length === 0)
+    hit = files.filter(
+      (p) => p.endsWith("/" + t) || norm(p).endsWith("/" + t),
+    );
+  if (hit.length > 1 && notePath) {
+    const depth = (p: string) => {
+      const a = p.split("/"),
+        b = notePath.split("/");
+      let i = 0;
+      while (i < a.length && i < b.length && a[i] === b[i]) i++;
+      return i;
+    };
+    hit = [...hit].sort(
+      (a, b) =>
+        depth(b) - depth(a) || a.length - b.length || a.localeCompare(b),
+    );
+  }
+  return hit;
+}
 function Note({
   vault,
   url,
@@ -137,7 +174,7 @@ function Note({
     <article ref={ref}>
       <VideosForNote path={path} />
       <QuizScope.Provider value={{ vault, path, files, open }}>
-        <RichText text={body} files={files} open={open} />
+        <RichText text={body} files={files} open={open} path={path} />
       </QuizScope.Provider>
     </article>
   );
@@ -146,7 +183,8 @@ export const RichText = memo(function RichText({
   text,
   files,
   open,
-}: Pick<Props, "files" | "open"> & { text: string }) {
+  path,
+}: Pick<Props, "files" | "open"> & { text: string; path?: string }) {
   const source = text
     .replace(/^\$\$([^\n$]+)\$\$[ \t]*$/gm, (_, body) =>
       ["$$", body, "$$"].join("\n"),
@@ -183,6 +221,7 @@ export const RichText = memo(function RichText({
               text={match[4].replace(/^\s*> ?/gm, "")}
               files={files}
               open={open}
+              path={path}
             />
           );
           return match[2] ? (
@@ -230,20 +269,13 @@ export const RichText = memo(function RichText({
             return <>{children}</>;
           }
           const [target, ...anchors] = name.split("#");
-          const match = files.filter((p) =>
-            [
-              p,
-              base(p),
-              p.replace(/\.md$/i, ""),
-              base(p).replace(/\.md$/i, ""),
-            ].includes(target),
-          );
+          const match = resolveWiki(files, path, target);
           return (
             <button
               className="ref"
-              disabled={match.length !== 1}
+              disabled={match.length === 0}
               onClick={() => open(match[0], anchors.join("#"))}
-              title={match.length === 1 ? match[0] : "无法唯一定位文件"}
+              title={match[0] ?? "未找到目标文件"}
             >
               {children}
             </button>

@@ -19,6 +19,8 @@ import {
 import { base } from "./Reader";
 import "./schedule.css";
 
+import { LiveIn } from "./Countdown";
+
 export type Note = {
   title: string;
   course: string;
@@ -35,7 +37,7 @@ export type Note = {
   start?: string;
   end?: string;
 };
-type Event = {
+export type Event = {
   kind: "exam" | "deadline" | "task";
   title: string;
   path: string;
@@ -262,8 +264,9 @@ function Dashboard({ overview: s, open, go, recent, files, onCheck, busy }: Prop
                       <ArrowUpRight />
                     </div>
                     <div className="line">
-                      <b>{e.days === 0 ? "今天" : e.days}</b>
-                      {e.days > 0 && <span>天</span>}
+                      <b>
+                        <LiveIn day={e.day} clock={e.clock} />
+                      </b>
                       <i />
                       <span>
                         {short(e.day)} {e.clock}

@@ -302,10 +302,6 @@ func registerAgentRoutes(mux *http.ServeMux, m *AgentManager) {
 			http.Error(w, "未知角色，请刷新角色列表。", 400)
 			return
 		}
-		if !role.ReadOnly && !m.write {
-			http.Error(w, "该角色以可写工具运行，需要 -agent-write 开启。", 403)
-			return
-		}
 		dir := in.Dir
 		if dir == "" || dir == "." {
 			dir = "." // vault root sentinel; visible() rejects dot-paths
