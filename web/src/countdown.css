@@ -1,0 +1,142 @@
+/* 大屏考试倒计时 —— 独立深色配电屏风格，不随主题切换。 */
+.bigscreen {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: clamp(16px, 3vw, 40px);
+  background:
+    radial-gradient(1200px 500px at 80% -10%, #123a33 0%, transparent 60%),
+    radial-gradient(900px 420px at 10% 110%, #0f2c3a 0%, transparent 55%),
+    #0b1210;
+  color: #d9e6e0;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+.bigscreen .cdhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.bigscreen .cdtitle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: clamp(20px, 2.6vw, 30px);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #7fe0c3;
+}
+.bigscreen .cdwall {
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(16px, 1.8vw, 22px);
+  color: #8fa39b;
+  letter-spacing: 0.08em;
+}
+.bigscreen .cdstrip {
+  display: flex;
+  align-items: center;
+  gap: 14px 26px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  border: 1px solid #234539;
+  border-radius: 14px;
+  background: #0f1a16;
+  font-size: clamp(14px, 1.5vw, 18px);
+}
+.bigscreen .cdstrip span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #8fa39b;
+}
+.bigscreen .cdstrip svg {
+  color: #43b792;
+}
+.bigscreen .cdaggr {
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(18px, 2.2vw, 26px);
+  color: #ffd487;
+  letter-spacing: 0.06em;
+}
+.bigscreen .cdgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  align-content: start;
+}
+.bigscreen .cdcard {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: clamp(16px, 2vw, 26px);
+  border-radius: 18px;
+  border: 1px solid #234539;
+  background: linear-gradient(160deg, #12211c 0%, #0e1815 70%);
+  box-shadow: 0 10px 30px #00000059;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.bigscreen .cdcard:hover {
+  transform: translateY(-2px);
+  border-color: #43b792;
+}
+.bigscreen .cdcourse {
+  font-size: clamp(17px, 1.9vw, 22px);
+  font-weight: 700;
+  color: #eef7f2;
+}
+.bigscreen .cddate {
+  font-size: clamp(13px, 1.3vw, 15px);
+  color: #8fa39b;
+  letter-spacing: 0.05em;
+}
+.bigscreen .cdcount {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+.bigscreen .cdcount em {
+  font-style: normal;
+  font-weight: 800;
+  font-size: clamp(34px, 4.6vw, 58px);
+  line-height: 1;
+  color: #7fe0c3;
+  text-shadow: 0 0 24px #43b79233;
+}
+.bigscreen .cdunit {
+  font-size: clamp(16px, 1.8vw, 22px);
+  color: #58736a;
+  margin: 0 6px 0 2px;
+}
+.bigscreen .cdloc {
+  font-size: clamp(13px, 1.3vw, 15px);
+  color: #b7c6c0;
+}
+.bigscreen .cdcard.urgent {
+  border-color: #8a5a2b;
+  background: linear-gradient(160deg, #241a10 0%, #171209 70%);
+}
+.bigscreen .cdcard.urgent .cdcount em {
+  color: #ffd487;
+  text-shadow: 0 0 24px #ffcf7833;
+}
+.bigscreen .cdcard.past {
+  opacity: 0.45;
+  filter: saturate(0.4);
+}
+.bigscreen .cdpast {
+  font-size: clamp(22px, 2.6vw, 32px);
+  font-weight: 700;
+  color: #8fa39b;
+  letter-spacing: 0.2em;
+}
+.bigscreen .cdempty {
+  color: #8fa39b;
+  font-size: 16px;
+}
