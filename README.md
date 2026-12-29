@@ -74,7 +74,7 @@ types:
 | --- | --- |
 | `-agent herdr` | 默认。需要 PATH 中可用的 hc，以及 `~/.config/herdr-core/templates/`（Windows 为 `%APPDATA%\herdr-core\templates\`）里安装的角色模板；仓库 `hc-templates/` 提供参考副本。 |
 | `-agent off` | 关闭模型请求，保留资料、上传与掌握度编辑功能。 |
-| `-agent-write` | 额外开放「资料整理」「复习维护」，这两个角色以可写工具运行，可能修改文件。 |
+| `-agent-write` | 额外开放「资料整理」「复习维护」两个维护角色。所有角色默认以全部工具运行（可读写文件、执行命令），可能修改 Vault 内容。 |
 
 角色由 hc 模板定义，所有进程均由 hc 托管。Pi 使用专属 RPC，下面的模板使用结构化 JSONL，其他模板沿用 hc run/send。请核对答案和引用，开启写入前先备份。
 

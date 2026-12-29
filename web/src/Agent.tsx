@@ -44,8 +44,8 @@ export function useChat() {
   const [editable, enable] = useState(false);
   const [role, select] = useState("study");
   const [roles, setRoles] = useState<ChatRole[]>([
-    { name: "study", description: "学习问答", read_only: true },
-    { name: "solver", description: "解题", read_only: true },
+    { name: "study", description: "学习问答", read_only: false },
+    { name: "solver", description: "解题", read_only: false },
   ]);
   const [turns, history] = useState<Turn[]>([]);
   const [scope, setScope] = useState("");
@@ -356,7 +356,6 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
           onChange={(e) => c.select(e.target.value)}
         >
           {c.roles
-            .filter((r) => c.editable || r.read_only)
             .map((r) => (
               <option key={r.name} value={r.name}>
                 {r.description || r.name}

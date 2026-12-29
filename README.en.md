@@ -76,7 +76,7 @@ Sessions are separate per role and course directory. Refreshing clears the visib
 | --- | --- |
 | `-agent herdr` | Default. Requires `hc` on PATH plus at least one declared backend CLI (default `pi`, declared by the `command:` field of the role templates). |
 | `-agent off` | Disable model requests; material, upload and mastery editing remain. |
-| `-agent-write` | Additionally enable the ingest/curator roles, which run with write-capable tools and may modify files. |
+| `-agent-write` | Additionally enable the ingest/curator maintenance roles. All roles run with the full toolset by default (file writes, shell), and may modify vault content. |
 
 All roles are hc templates and all processes run under hc. Pi uses RPC, the templates below use JSONL, and other commands use hc run/send. Verify answers and citations and back up before enabling writes.
 
