@@ -40,15 +40,29 @@ function writeItems(text: string) {
 type ChatRole = { name: string; description: string; read_only: boolean };
 
 // Kept above the layout so detaching a tab or switching to the reader does not lose a turn.
+function stored(key: string, fallback: string): string {
+  try {
+    const v = localStorage.getItem(key);
+    if (v) return v;
+  } catch {}
+  return fallback;
+}
+function remember(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
 export function useChat() {
   const [editable, enable] = useState(false);
-  const [role, select] = useState("study");
+  // 上次选的角色与课程范围持久化：每个 vault（课程）一个独立且持久的会话，
+  // 重开前端默认回到上次的课程。
+  const [role, select] = useState(() => stored("sb.chat.role", "study"));
   const [roles, setRoles] = useState<ChatRole[]>([
     { name: "study", description: "学习问答", read_only: false },
     { name: "solver", description: "解题", read_only: false },
   ]);
   const [turns, history] = useState<Turn[]>([]);
-  const [scope, setScope] = useState("");
+  const [scope, setScope] = useState(() => stored("sb.chat.scope", ""));
   const [draft, write] = useState("");
   const [refs, attach] = useState<string[]>([]);
   const [busy, status] = useState("");
@@ -64,6 +78,8 @@ export function useChat() {
           setRoles(d.roles);
           if (!d.roles.some((x: ChatRole) => x.name === role)) select(d.roles[0].name);
         }
+        // 课程范围只在库内有效：固定值失效时回到整个 Vault。
+        if (scope && !d.courses?.some((k: { dir: string }) => k.dir === scope)) setScope("");
       })
       .catch(() => setProblem("无法连接工作区。"));
   }, []);
@@ -78,6 +94,14 @@ export function useChat() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ role, dir: scope || "." }),
     }).catch(() => {});
+  }
+  function chooseRole(name: string) {
+    select(name);
+    remember("sb.chat.role", name);
+  }
+  function chooseScope(dir: string) {
+    setScope(dir);
+    remember("sb.chat.scope", dir);
   }
   async function addFiles(files: FileList | null, refresh: () => void) {
     if (!files?.length || busy) return;
@@ -142,7 +166,7 @@ export function useChat() {
     role,
     roles,
     editable,
-    select,
+    select: chooseRole,
     turns,
     draft,
     write,
@@ -152,7 +176,7 @@ export function useChat() {
     error,
     problem,
     scope,
-    setScope,
+    setScope: chooseScope,
     reset,
     addFiles,
     send,

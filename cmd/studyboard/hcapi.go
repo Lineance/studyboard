@@ -242,7 +242,9 @@ func (c *hcClient) call(method string, params map[string]any) (json.RawMessage, 
 
 // Run starts an hc-hosted terminal and returns its address.
 func (c *hcClient) Run(argv []string, cwd, name string) (string, error) {
-	result, err := c.call("terminal.run", map[string]any{"argv": argv, "cwd": cwd, "name": name})
+	// keep: 终端丢失/守护进程重启后原地恢复，pi 进程一直挂起，
+	// 会话连续性由 pi --continue（按 cwd 复用磁盘 jsonl）兜底。
+	result, err := c.call("terminal.run", map[string]any{"argv": argv, "cwd": cwd, "name": name, "keep": true})
 	if err != nil {
 		return "", err
 	}

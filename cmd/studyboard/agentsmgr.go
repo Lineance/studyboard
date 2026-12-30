@@ -202,6 +202,10 @@ func (m *AgentManager) runTurn(in *agentInstance, prompt string) (map[string]any
 	if err := in.h.Start(Scope{Dir: m.absDir(in.dir), Name: in.term, Template: in.role.Name, RPCFlags: rpcFlags(in.role)}); err != nil {
 		return nil, err
 	}
+	var gen uint64
+	if g, ok := in.h.(interface{ Generation() uint64 }); ok {
+		gen = g.Generation()
+	}
 	if err := in.h.Send(prompt); err != nil {
 		return nil, err
 	}
@@ -219,6 +223,10 @@ func (m *AgentManager) runTurn(in *agentInstance, prompt string) (map[string]any
 			case "error":
 				return nil, errors.New(e.Text)
 			case "done":
+				// 上一代终端死亡时残留的 done：忽略，继续等本轮。
+				if e.Gen != 0 && gen != 0 && e.Gen != gen {
+					continue
+				}
 				out := map[string]any{"text": final}
 				if len(activity) > 0 {
 					out["activity"] = activity
