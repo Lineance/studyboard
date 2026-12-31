@@ -756,25 +756,25 @@ function App() {
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
   }, []);
+  // 上下文对象的 useMemo 必须在任何提前返回之前调用（React hooks 规则）。
+  const vaultValue = useMemo(
+    () => ({
+      ...vault,
+      recent,
+      go,
+      chat,
+      open,
+      upload: () => input.current?.click(),
+      refresh,
+      settings: cfg,
+      patch,
+    }),
+    [vault, recent, go, chat, open, cfg, patch, refresh],
+  ) as Board;
   if (!vault) return <div className="start">{msg || "正在读取文件库…"}</div>;
   return (
     <VideoProvider key={vault.id} notes={vault.overview.notes} files={vault.files}>
-    <Vault.Provider
-      value={useMemo(
-        () => ({
-          ...vault,
-          recent,
-          go,
-          chat,
-          open,
-          upload: () => input.current?.click(),
-          refresh,
-          settings: cfg,
-          patch,
-        }),
-        [vault, recent, go, chat, open, cfg, patch, refresh],
-      )}
-    >
+    <Vault.Provider value={vaultValue}>
       <header>
         <b>
           <LibraryBig />
