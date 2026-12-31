@@ -1,10 +1,6 @@
-package main
+package harness
 
-// harness.go — agent transport adapters.
-//
-// Roles live in the hc template registry (file-state). Backends with a
-// dedicated adapter use an attached RPC stream (Pi) or one hc terminal per
-// JSONL turn (Codex, DSH). Other templates use hc-native run/send/read.
+// pirpc.go — the dedicated pi adapter: drives pi --mode rpc inside an hc terminal.
 
 import (
 	"encoding/json"
@@ -13,52 +9,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 )
 
-// AgentEvent is a normalized event; delta/thinking may drop under backpressure.
-type AgentEvent struct {
-	Type   string `json:"type,omitempty"` // delta | thinking | tool | message | done | error
-	Text   string `json:"text,omitempty"`
-	Tool   string `json:"tool,omitempty"`
-	Detail string `json:"detail,omitempty"`
-	Done   bool   `json:"done,omitempty"`
-	Gen    uint64 `json:"-"` // terminal generation; stale events never match the live one
-}
-
-// Scope is one agent instance: dir is the session key, Name the hc terminal name.
-type Scope struct {
-	Dir      string
-	Name     string
-	Template string
-	// RPCFlags are pi args from the template command (agentsmgr fills this).
-	RPCFlags []string
-}
-
-// Harness is a persistent-conversation adapter. Backends with dedicated
-// registration implement their own protocol; everything else rides hc.
-type Harness interface {
-	Start(scope Scope) error
-	Send(userMsg string) error
-	Events() <-chan AgentEvent
-	Abort() error
-	NewSession() error
-	Close() error
-	// History reduces this backend's own persisted session for one working
-	// directory into chat turns; backends without durable sessions return nil.
-	History(cwd string) []map[string]any
-}
-
-// ---------- dedicated adapter: pi rpc over an hc terminal ----------
-
 // PiHarness runs pi --mode rpc under hc and speaks rpc over the attach stream.
 type PiHarness struct {
 	scope  Scope
 	bin    string
-	api    *hcClient
+	api    *HCClient
 	mu     sync.Mutex
 	stream *hcStream
 	events chan AgentEvent
@@ -66,7 +26,7 @@ type PiHarness struct {
 	gen    uint64 // bumped on every Start/reconnect to tag live events
 }
 
-func NewPiHarness(api *hcClient) (*PiHarness, error) {
+func NewPiHarness(api *HCClient) (*PiHarness, error) {
 	bin, err := exec.LookPath("pi")
 	if err != nil {
 		return nil, errors.New("未找到 pi 命令行，请检查安装及 PATH")
@@ -295,200 +255,6 @@ func parseRPCEvent(line []byte) (AgentEvent, bool) {
 		return AgentEvent{}, false
 	}
 	return AgentEvent{}, false
-}
-
-// ---------- fallback: hc-native run / send / wait / read / interrupt ----------
-
-// HcNativeHarness drives non-adapted backends via hc-native commands; best-effort reply extraction from screen text.
-type HcNativeHarness struct {
-	scope  Scope
-	mu     sync.Mutex
-	addr   string
-	sent   string // last sent text, for screen-text reply extraction
-	events chan AgentEvent
-}
-
-func NewHcNativeHarness() *HcNativeHarness {
-	return &HcNativeHarness{events: make(chan AgentEvent, 16)}
-}
-
-func (h *HcNativeHarness) Start(scope Scope) error {
-	h.mu.Lock()
-	h.scope = scope
-	h.mu.Unlock()
-	return nil
-}
-
-func (h *HcNativeHarness) hcName() string { return h.scope.Name }
-
-// Send launches the template via hc run on first turn, then hc send.
-func (h *HcNativeHarness) Send(userMsg string) error {
-	h.mu.Lock()
-	addr := h.addr
-	h.mu.Unlock()
-	if addr == "" {
-		cmd := exec.Command("hc", "run", "--bg", "--json", "--name", h.hcName(), "--cwd", h.scope.Dir, h.scope.Template, userMsg)
-		out, err := cmd.Output()
-		if err != nil {
-			return fmt.Errorf("hc 启动失败：%w", err)
-		}
-		var run struct {
-			Address string `json:"address"`
-		}
-		if err := json.Unmarshal(out, &run); err != nil || run.Address == "" {
-			return errors.New("hc 未返回终端地址")
-		}
-		h.mu.Lock()
-		h.addr = run.Address
-		h.mu.Unlock()
-	} else {
-		cmd := exec.Command("hc", "send", addr, userMsg)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("hc send 失败：%s", strings.TrimSpace(string(out)))
-		}
-	}
-	// poll the OSC status machine until the turn ends, then extract
-	go h.collect()
-	return nil
-}
-
-// collect waits for turn completion, then extracts the reply from screen text.
-func (h *HcNativeHarness) collect() {
-	deadline := time.Now().Add(10 * time.Minute)
-	for time.Now().Before(deadline) {
-		time.Sleep(4 * time.Second)
-		status, state := h.snapshot()
-		if state == "finished" {
-			break
-		}
-		switch status {
-		case "working":
-			continue
-		case "blocked", "error":
-			h.push(AgentEvent{Type: "error", Text: "后端需要人工处理（" + status + "），可在 hc 终端查看。"})
-			return
-		case "", "idle", "done":
-			text := h.readReply()
-			if strings.TrimSpace(text) != "" {
-				h.push(AgentEvent{Type: "message", Text: text})
-			}
-			h.push(AgentEvent{Type: "done"})
-			return
-		}
-	}
-	h.push(AgentEvent{Type: "error", Text: "hc 后端回复超时（10 分钟）"})
-}
-
-func (h *HcNativeHarness) snapshot() (status, state string) {
-	out, err := exec.Command("hc", "get", "--json", h.hcName()).Output()
-	if err != nil {
-		return "", ""
-	}
-	var t struct {
-		State  string `json:"state"`
-		Status *struct {
-			State string `json:"state"`
-		} `json:"status"`
-	}
-	if json.Unmarshal(out, &t) != nil {
-		return "", ""
-	}
-	st := ""
-	if t.Status != nil {
-		st = t.Status.State
-	}
-	return st, t.State
-}
-
-var ansiRe = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)")
-
-// readReply extracts the last reply after the final question marker.
-func (h *HcNativeHarness) readReply() string {
-	out, err := exec.Command("hc", "read", "--lines", "400", h.hcName()).Output()
-	if err != nil {
-		return ""
-	}
-	return extractReply(ansiRe.ReplaceAllString(string(out), ""))
-}
-
-// extractReply picks the text after the final question marker, minus TUI footer decor.
-func extractReply(text string) string {
-	const marker = "用户提问："
-	i := strings.LastIndex(text, marker)
-	if i < 0 {
-		return strings.TrimSpace(text)
-	}
-	var reply []string
-	rest := text[i+len(marker):]
-	if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
-		rest = rest[nl+1:] // skip the remainder of the marker line
-	} else {
-		rest = ""
-	}
-	for _, l := range strings.Split(rest, "\n") {
-		t := strings.TrimSpace(l)
-		if t == "" || strings.HasPrefix(t, "─") || strings.HasPrefix(t, "↑") || strings.HasPrefix(t, "↓") || strings.HasPrefix(t, "$") || strings.HasPrefix(t, "(") {
-			if len(reply) > 0 {
-				break
-			}
-			continue
-		}
-		reply = append(reply, l)
-	}
-	return strings.TrimSpace(strings.Join(reply, "\n"))
-}
-
-func (h *HcNativeHarness) Events() <-chan AgentEvent { return h.events }
-
-// History: hc-native backends keep no durable session this adapter can read.
-func (h *HcNativeHarness) History(cwd string) []map[string]any { return nil }
-
-func (h *HcNativeHarness) Abort() error {
-	cmd := exec.Command("hc", "interrupt", h.hcName())
-	cmd.Run()
-	return nil
-}
-
-// NewSession kills the terminal; next Send runs a fresh one.
-func (h *HcNativeHarness) NewSession() error {
-	h.mu.Lock()
-	addr := h.addr
-	h.addr = ""
-	h.mu.Unlock()
-	if addr != "" {
-		exec.Command("hc", "kill", addr).Run()
-	}
-	return nil
-}
-
-func (h *HcNativeHarness) Close() error { return nil }
-
-// push delivers an event with backpressure.
-func (h *HcNativeHarness) push(e AgentEvent) {
-	select {
-	case h.events <- e:
-	case <-time.After(5 * time.Second):
-	}
-}
-
-// ---------- helpers ----------
-
-// loadTemplateBody reads a hc template body from the config directory.
-func loadTemplateBody(name string) string {
-	base, err := os.UserConfigDir()
-	if err != nil {
-		return ""
-	}
-	data, err := os.ReadFile(base + "/herdr-core/templates/" + name + ".md")
-	if err != nil {
-		return ""
-	}
-	text := strings.ReplaceAll(string(data), "\r\n", "\n")
-	if head, body, ok := strings.Cut(text, "\n---\n"); ok {
-		_ = head
-		return strings.TrimSpace(body)
-	}
-	return ""
 }
 
 // piSessionTurns pairs user questions with final answers from the newest pi

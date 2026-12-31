@@ -2,9 +2,11 @@ package main
 
 import (
 	"os"
+
 	"path/filepath"
 	"runtime"
 	"strings"
+	harness "studyboard/cmd/studyboard/harness"
 	"sync"
 	"testing"
 )
@@ -28,59 +30,6 @@ func TestNonPiRoleWithoutPi(t *testing.T) {
 	}
 	if _, err := m.harnessFor(RoleInfo{Dedicated: true, Command: []string{"pi"}}); err == nil {
 		t.Fatal("expected missing pi to block the Pi role")
-	}
-}
-
-func TestParseRPCEvent(t *testing.T) {
-	type caseT struct {
-		line string
-		want AgentEvent
-		ok   bool
-	}
-	cases := []caseT{
-		{`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"你好"}}`, AgentEvent{Type: "delta", Text: "你好"}, true},
-		{`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"…"}}`, AgentEvent{Type: "thinking", Text: "…"}, true},
-		{`{"type":"agent_settled","aborted":false}`, AgentEvent{Type: "done"}, true},
-		{`{"type":"agent_settled","aborted":true}`, AgentEvent{Type: "done", Done: true}, true},
-		{`{"type":"response","success":false,"error":"boom"}`, AgentEvent{Type: "error", Text: "boom"}, true},
-		{`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"答案"},{"type":"thinking","thinking":"x"}]}}`, AgentEvent{Type: "message", Text: "答案"}, true},
-		// echo and noise: no events
-		{`{"id":"m1","type":"prompt","message":"用户提问：x"}`, AgentEvent{}, false},
-		{`{"type":"session","id":"abc"}`, AgentEvent{}, false},
-		{`not json at all`, AgentEvent{}, false},
-		{``, AgentEvent{}, false},
-		{"\x1b[2J", AgentEvent{}, false},
-	}
-	for _, c := range cases {
-		got, ok := parseRPCEvent([]byte(c.line))
-		if ok != c.ok {
-			t.Fatalf("parseRPCEvent(%q) ok=%v want %v", c.line, ok, c.ok)
-		}
-		if ok && got != c.want {
-			t.Fatalf("parseRPCEvent(%q) = %+v want %+v", c.line, got, c.want)
-		}
-	}
-}
-
-func TestParseRPCEventCRLF(t *testing.T) {
-	if _, ok := parseRPCEvent([]byte("{\"type\":\"agent_settled\"}\r")); !ok {
-		t.Fatal("trailing \\r must still parse (pty CRLF)")
-	}
-}
-
-func TestParseRPCEventUserEndIgnored(t *testing.T) {
-	if _, ok := parseRPCEvent([]byte(`{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}`)); ok {
-		t.Fatal("user message_end must not emit")
-	}
-}
-
-func TestExtractReply(t *testing.T) {
-	screen := " ── 旧内容 ──\n用户提问：解释一下贝叶斯\n好的，这里是解释。\n第二行。\n────────────\n↑2.1k ↓115 $0.000 (zai-coding-cn)\n"
-	if got := extractReply(screen); got != "好的，这里是解释。\n第二行。" {
-		t.Fatalf("extractReply = %q", got)
-	}
-	if got := extractReply("no marker here\njust text"); got != "no marker here\njust text" {
-		t.Fatal("without marker, return text as-is")
 	}
 }
 
@@ -129,19 +78,19 @@ func TestComposePrimed(t *testing.T) {
 // fakeHarness replays a scripted event feed; implements the full Harness.
 type fakeHarness struct {
 	mu      sync.Mutex
-	scope   Scope
+	scope   harness.Scope
 	sends   []string
-	script  []AgentEvent
-	ch      chan AgentEvent
+	script  []harness.AgentEvent
+	ch      chan harness.AgentEvent
 	stopped bool
 	reset   bool
 }
 
-func newFake(script ...AgentEvent) *fakeHarness {
-	return &fakeHarness{ch: make(chan AgentEvent, 16), script: script}
+func newFake(script ...harness.AgentEvent) *fakeHarness {
+	return &fakeHarness{ch: make(chan harness.AgentEvent, 16), script: script}
 }
 
-func (f *fakeHarness) Start(s Scope) error {
+func (f *fakeHarness) Start(s harness.Scope) error {
 	f.mu.Lock()
 	f.scope = s
 	f.mu.Unlock()
@@ -151,7 +100,7 @@ func (f *fakeHarness) Start(s Scope) error {
 func (f *fakeHarness) Send(msg string) error {
 	f.mu.Lock()
 	f.sends = append(f.sends, msg)
-	script := append([]AgentEvent(nil), f.script...)
+	script := append([]harness.AgentEvent(nil), f.script...)
 	f.mu.Unlock()
 	for _, e := range script {
 		f.ch <- e
@@ -159,7 +108,7 @@ func (f *fakeHarness) Send(msg string) error {
 	return nil
 }
 
-func (f *fakeHarness) Events() <-chan AgentEvent { return f.ch }
+func (f *fakeHarness) Events() <-chan harness.AgentEvent { return f.ch }
 
 func (f *fakeHarness) History(cwd string) []map[string]any { return nil }
 func (f *fakeHarness) Abort() error                        { f.stopped = true; return nil }
@@ -169,7 +118,7 @@ func (f *fakeHarness) Close() error                        { return nil }
 func TestRunTurnWithFake(t *testing.T) {
 	mgr := NewAgentManager(t.TempDir(), false)
 	inst := mgr.instance(RoleInfo{Name: "study", Body: "正文"}, ".")
-	fh := newFake(AgentEvent{Type: "message", Text: "答案"}, AgentEvent{Type: "done"})
+	fh := newFake(harness.AgentEvent{Type: "message", Text: "答案"}, harness.AgentEvent{Type: "done"})
 	inst.h = fh
 	out, err := mgr.runTurn(inst, "用户提问：问题")
 	if err != nil {
@@ -189,7 +138,7 @@ func TestRunTurnWithFake(t *testing.T) {
 func TestRunTurnStopSurfaces(t *testing.T) {
 	mgr := NewAgentManager(t.TempDir(), false)
 	inst := mgr.instance(RoleInfo{Name: "study"}, ".")
-	fh := newFake(AgentEvent{Type: "error", Text: "已中止"})
+	fh := newFake(harness.AgentEvent{Type: "error", Text: "已中止"})
 	inst.h = fh
 	if _, err := mgr.runTurn(inst, "x"); err == nil || !strings.Contains(err.Error(), "已中止") {
 		t.Fatalf("want error surfaced, got %v", err)

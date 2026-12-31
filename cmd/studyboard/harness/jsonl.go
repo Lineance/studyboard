@@ -1,4 +1,4 @@
-package main
+package harness
 
 import (
 	"bufio"
@@ -14,9 +14,14 @@ import (
 	"time"
 )
 
+// NewJSONLHarness adapts jsonl-style backends (codex, dsh) driven via hc exec.
+func NewJSONLHarness(host Host, command []string) Harness {
+	return &jsonlHarness{host: host, command: command}
+}
+
 // Match complete, read-only command shapes. Never silently discard options
 // from a user's interactive hc template or accept a second sandbox override.
-func jsonlBackend(command []string) string {
+func IsJSONL(command []string) string {
 	switch strings.Join(command, " ") {
 	case "codex exec --sandbox read-only --json", "codex --no-daemon exec --sandbox read-only --json":
 		return "codex"
@@ -26,13 +31,15 @@ func jsonlBackend(command []string) string {
 	return ""
 }
 
-type turnHost interface {
-	Run([]string, string, string) (string, error)
-	Kill(string) error
-	exitCode(string) (*int, error)
+// Host is the hc surface a jsonl adapter needs: run a turn, poll its exit, kill it.
+type Host interface {
+	Run(args []string, cwd, name string) (string, error)
+	Kill(addr string) error
+	ExitCode(addr string) (*int, error)
 }
 
-func (c *hcClient) exitCode(addr string) (*int, error) {
+// ExitCode polls the exit code of a finished terminal.
+func (c *HCClient) ExitCode(addr string) (*int, error) {
 	data, err := c.call("terminal.get", map[string]any{"terminal": addr})
 	if err != nil {
 		return nil, err
@@ -55,7 +62,7 @@ func (c *hcClient) exitCode(addr string) (*int, error) {
 
 // Each role/course instance owns its last successfully completed conversation.
 type jsonlHarness struct {
-	host    turnHost
+	host    Host
 	command []string
 	mu      sync.Mutex
 	scope   Scope
@@ -138,7 +145,7 @@ func (h *jsonlHarness) collect(addr, dir, output string, cancel <-chan struct{})
 			return
 		case <-ticker.C:
 		}
-		code, err := h.host.exitCode(addr)
+		code, err := h.host.ExitCode(addr)
 		if err == nil && code == nil {
 			continue
 		}

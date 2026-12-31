@@ -1,4 +1,4 @@
-package main
+package harness
 
 import (
 	"os"
@@ -43,7 +43,7 @@ func (f *fakeTurnHost) Run(args []string, dir, name string) (string, error) {
 	f.args = strings.Join(args, " ")
 	return "t1", os.WriteFile(args[5], []byte(f.reply), 0600)
 }
-func (f *fakeTurnHost) exitCode(string) (*int, error) { return new(int), nil }
+func (f *fakeTurnHost) ExitCode(string) (*int, error) { return new(int), nil }
 func (f *fakeTurnHost) Kill(addr string) error        { f.killed = addr; return nil }
 
 func TestJSONLHarness(t *testing.T) {
@@ -51,20 +51,32 @@ func TestJSONLHarness(t *testing.T) {
 		{"codex --no-daemon exec --sandbox read-only --json", codexReply, "resume thread-1"},
 		{"dsh --profile headless --permission-mode read-only --json", dshReply, "--session-id session-1"},
 	} {
-		m := NewAgentManager(t.TempDir(), false)
-		role := RoleInfo{Command: strings.Fields(tc.cmd)}
-		selected, err := m.harnessFor(role)
-		if err != nil {
+		host := &fakeTurnHost{reply: tc.reply}
+		h := NewJSONLHarness(host, strings.Fields(tc.cmd)).(*jsonlHarness)
+		if err := h.Start(Scope{Dir: t.TempDir()}); err != nil {
 			t.Fatal(err)
 		}
-		h := selected.(*jsonlHarness)
-		host := &fakeTurnHost{reply: tc.reply}
-		h.host = host
-		in := &agentInstance{role: role, dir: ".", h: h}
 		const prompt = "user ' $(echo hello)\n第二行"
-		result, err := m.runTurn(in, prompt)
-		if err != nil || result["text"] != "first\n\n$x^2$" {
-			t.Fatalf("result=%v err=%v", result, err)
+		if err := h.Send(prompt); err != nil {
+			t.Fatal(err)
+		}
+		final := ""
+	waitLoop:
+		for {
+			select {
+			case e := <-h.Events():
+				switch e.Type {
+				case "message":
+					final = e.Text
+				case "done", "error":
+					break waitLoop
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatal("jsonl turn timed out")
+			}
+		}
+		if final != "first\n\n$x^2$" {
+			t.Fatalf("final=%q", final)
 		}
 		if host.prompt != prompt || strings.Contains(host.args, "echo hello") || !strings.Contains(host.args, "read-only") {
 			t.Fatal(host.args)
@@ -89,7 +101,7 @@ func TestJSONLHarness(t *testing.T) {
 		if err := h.NewSession(); err != nil || strings.Contains(strings.Join(h.argv(), " "), tc.resume) {
 			t.Fatal("session not reset")
 		}
-		if jsonlBackend(append(role.Command, "--other")) != "" {
+		if IsJSONL(append(strings.Fields(tc.cmd), "--other")) != "" {
 			t.Fatal("unexpected template intercepted")
 		}
 	}

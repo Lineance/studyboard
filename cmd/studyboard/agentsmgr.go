@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"studyboard/cmd/studyboard/harness"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,7 +36,7 @@ type agentInstance struct {
 	role   RoleInfo
 	dir    string // vault-relative ("." = root)
 	term   string // hc terminal name
-	h      Harness
+	h      harness.Harness
 	busy   atomic.Bool
 	primed bool
 }
@@ -45,7 +46,7 @@ type AgentManager struct {
 	vault string
 	write bool // -agent-write
 	mu    sync.Mutex
-	api   *hcClient
+	api   *harness.HCClient
 	inst  map[string]*agentInstance
 }
 
@@ -53,13 +54,31 @@ func NewAgentManager(vault string, writeEnabled bool) *AgentManager {
 	return &AgentManager{vault: vault, write: writeEnabled, inst: map[string]*agentInstance{}}
 }
 
-func (m *AgentManager) client() *hcClient {
+func (m *AgentManager) client() *harness.HCClient {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.api == nil {
-		m.api = newHCClient()
+		m.api = harness.NewHCClient()
 	}
 	return m.api
+}
+
+// loadTemplateBody reads a hc template body from the config directory.
+func loadTemplateBody(name string) string {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	data, err := os.ReadFile(base + "/herdr-core/templates/" + name + ".md")
+	if err != nil {
+		return ""
+	}
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	if head, body, ok := strings.Cut(text, "\n---\n"); ok {
+		_ = head
+		return strings.TrimSpace(body)
+	}
+	return ""
 }
 
 // Roles fetches the hc template registry with bodies and read-only flags.
@@ -75,7 +94,7 @@ func (m *AgentManager) Roles() ([]RoleInfo, error) {
 		if len(role.Command) == 0 {
 			continue
 		}
-		jsonl := jsonlBackend(role.Command) != ""
+		jsonl := harness.IsJSONL(role.Command) != ""
 		role.Dedicated = role.Command[0] == "pi" || jsonl
 		// read-only detection across common backend flags.
 		joined := " " + t.Command + " "
@@ -155,14 +174,14 @@ func (m *AgentManager) instance(role RoleInfo, dir string) *agentInstance {
 }
 
 // harnessFor picks the adapter: dedicated when available, hc otherwise.
-func (m *AgentManager) harnessFor(role RoleInfo) (Harness, error) {
-	if jsonlBackend(role.Command) != "" {
-		return &jsonlHarness{host: m.client(), command: role.Command}, nil
+func (m *AgentManager) harnessFor(role RoleInfo) (harness.Harness, error) {
+	if harness.IsJSONL(role.Command) != "" {
+		return harness.NewJSONLHarness(m.client(), role.Command), nil
 	}
 	if role.Dedicated {
-		return NewPiHarness(m.client())
+		return harness.NewPiHarness(m.client())
 	}
-	return NewHcNativeHarness(), nil
+	return harness.NewHcNativeHarness(), nil
 }
 
 // terminalName builds an hc-safe terminal name.
@@ -199,7 +218,7 @@ func compose(in *agentInstance, message string, refs []string) string {
 
 // runTurn sends and waits for done; returns final text and tool activity.
 func (m *AgentManager) runTurn(in *agentInstance, prompt string) (map[string]any, error) {
-	if err := in.h.Start(Scope{Dir: m.absDir(in.dir), Name: in.term, Template: in.role.Name, RPCFlags: rpcFlags(in.role)}); err != nil {
+	if err := in.h.Start(harness.Scope{Dir: m.absDir(in.dir), Name: in.term, Template: in.role.Name, RPCFlags: rpcFlags(in.role)}); err != nil {
 		return nil, err
 	}
 	var gen uint64
@@ -375,7 +394,7 @@ func registerAgentRoutes(mux *http.ServeMux, m *AgentManager) {
 			return
 		}
 		inst := m.find(in.Role, in.Dir)
-		var h Harness
+		var h harness.Harness
 		if inst != nil {
 			inst.mu.Lock()
 			h = inst.h

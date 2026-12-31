@@ -1,4 +1,4 @@
-package main
+package harness
 
 // hcapi.go — client for the hc core API over `hc connect` (framed JSON-RPC).
 
@@ -52,8 +52,8 @@ type hcStream struct {
 	reason   string
 }
 
-// hcClient is one hc connect connection; reconnected lazily after a drop.
-type hcClient struct {
+// HCClient is one hc connect connection; reconnected lazily after a drop.
+type HCClient struct {
 	mu      sync.Mutex
 	stdmu   sync.Mutex
 	cmd     *exec.Cmd
@@ -72,12 +72,13 @@ type hcReply struct {
 	Error  *hcError        `json:"error"`
 }
 
-func newHCClient() *hcClient {
-	return &hcClient{waiting: map[int64]chan hcReply{}, streams: map[uint32]*hcStream{}}
+// NewHCClient opens the framed hc connect channel used by every adapter.
+func NewHCClient() *HCClient {
+	return &HCClient{waiting: map[int64]chan hcReply{}, streams: map[uint32]*hcStream{}}
 }
 
 // dial spawns hc connect and performs the framed handshake; idempotent.
-func (c *hcClient) dial() error {
+func (c *HCClient) dial() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.live {
@@ -127,7 +128,7 @@ func (c *hcClient) dial() error {
 }
 
 // readLoop parses frames: ch0 DATA to waiters, stream DATA to buffers.
-func (c *hcClient) readLoop() {
+func (c *HCClient) readLoop() {
 	var header [9]byte
 	for {
 		if _, err := io.ReadFull(c.out, header[:]); err != nil {
@@ -198,7 +199,7 @@ func (c *hcClient) readLoop() {
 }
 
 // writeFrame serializes writes.
-func (c *hcClient) writeFrame(ch uint32, kind byte, payload []byte) error {
+func (c *HCClient) writeFrame(ch uint32, kind byte, payload []byte) error {
 	c.stdmu.Lock()
 	defer c.stdmu.Unlock()
 	var header [9]byte
@@ -212,7 +213,7 @@ func (c *hcClient) writeFrame(ch uint32, kind byte, payload []byte) error {
 }
 
 // call sends one JSON-RPC request on channel 0 and awaits the reply.
-func (c *hcClient) call(method string, params map[string]any) (json.RawMessage, error) {
+func (c *HCClient) call(method string, params map[string]any) (json.RawMessage, error) {
 	if err := c.dial(); err != nil {
 		return nil, err
 	}
@@ -241,7 +242,7 @@ func (c *hcClient) call(method string, params map[string]any) (json.RawMessage, 
 }
 
 // Run starts an hc-hosted terminal and returns its address.
-func (c *hcClient) Run(argv []string, cwd, name string) (string, error) {
+func (c *HCClient) Run(argv []string, cwd, name string) (string, error) {
 	// keep: hc recovers the terminal in place after loss or daemon restart; --continue covers the rest.
 	result, err := c.call("terminal.run", map[string]any{"argv": argv, "cwd": cwd, "name": name, "keep": true})
 	if err != nil {
@@ -266,7 +267,7 @@ type hcTerminal struct {
 }
 
 // List returns terminals of this core (for reconnect recovery).
-func (c *hcClient) List() ([]hcTerminal, error) {
+func (c *HCClient) List() ([]hcTerminal, error) {
 	result, err := c.call("terminal.list", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -281,7 +282,7 @@ func (c *hcClient) List() ([]hcTerminal, error) {
 }
 
 // Attach opens the raw duplex stream of a terminal.
-func (c *hcClient) Attach(terminal string, cols, rows uint16) (*hcStream, error) {
+func (c *HCClient) Attach(terminal string, cols, rows uint16) (*hcStream, error) {
 	result, err := c.call("terminal.attach", map[string]any{"terminal": terminal, "cols": cols, "rows": rows})
 	if err != nil {
 		return nil, err
@@ -300,13 +301,13 @@ func (c *hcClient) Attach(terminal string, cols, rows uint16) (*hcStream, error)
 }
 
 // Kill terminates the terminal's program.
-func (c *hcClient) Kill(terminal string) error {
+func (c *HCClient) Kill(terminal string) error {
 	_, err := c.call("terminal.kill", map[string]any{"terminal": terminal})
 	return err
 }
 
 // Templates lists the hc template registry (file-state roles).
-func (c *hcClient) Templates() ([]hcTemplate, error) {
+func (c *HCClient) Templates() ([]hcTemplate, error) {
 	result, err := c.call("templates.list", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -329,7 +330,7 @@ type hcTemplate struct {
 // ---- hcStream: attach-stream IO with credit accounting ----
 
 // write sends bytes to the terminal program (pty stdin).
-func (s *hcStream) write(c *hcClient, data []byte) error {
+func (s *hcStream) write(c *HCClient, data []byte) error {
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()
@@ -340,7 +341,7 @@ func (s *hcStream) write(c *hcClient, data []byte) error {
 }
 
 // read fetches pending stream output; nil on timeout. Credits consumed bytes.
-func (s *hcStream) read(c *hcClient, timeout time.Duration) []byte {
+func (s *hcStream) read(c *HCClient, timeout time.Duration) []byte {
 	s.mu.Lock()
 	for len(s.pending) == 0 && !s.closed {
 		s.mu.Unlock()
