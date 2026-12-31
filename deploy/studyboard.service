@@ -1,0 +1,12 @@
+[Unit]
+Description=StudyBoard exam-review workspace
+After=network-online.target
+
+[Service]
+WorkingDirectory=/mnt/data/studyboard
+ExecStart=/mnt/data/studyboard/StudyBoard -vault /mnt/data/studyboard/StudyVault -port 7645
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

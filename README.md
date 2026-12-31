@@ -110,3 +110,10 @@ Go 侧保持 `gofmt`、`go vet`、`go test` 全绿。前端、PDF 支持文件�
 ## 隐私
 
 构建产物 `assets/web/dist/`、个人学习资料与运行时数据通过 `.gitignore` 排除在版本库之外；`vault-template` 只包含通用模板与一个可删除的中性示例课程。
+
+## 常驻部署（可选）
+
+开发机上是 systemd 用户服务托管：`deploy/studyboard.service` 复制到
+`~/.config/systemd/user/` 后执行 `systemctl --user daemon-reload &&
+systemctl --user enable --now studyboard.service`；更新版本 = 覆盖二进制后
+`systemctl --user restart studyboard`。外网入口由 `tailscale serve` 转发。
