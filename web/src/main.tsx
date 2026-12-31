@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   DockviewReact,
   themeLight,
@@ -476,7 +476,7 @@ function App() {
   const [cfg, setCfg] = useState<Settings>(loadSettings);
   const [cfgOpen, showCfg] = useState(false);
   const [, tick] = useState(0);
-  function patch(p: Partial<Settings>) {
+  const patch = useCallback(function patch(p: Partial<Settings>) {
     setCfg((c) => {
       const n = { ...c, ...p };
       try {
@@ -484,11 +484,11 @@ function App() {
       } catch {}
       return n;
     });
-  }
+  }, []);
   const started = useRef(false);
   const lastScan = useRef("");
   const chat = useChat();
-  function go(to: "home" | "planner" | "countdown") {
+  const go = useCallback(function go(to: "home" | "planner" | "countdown") {
     chooseChat(false);
     navigate(to);
     show("");
@@ -511,7 +511,7 @@ function App() {
           ? { referencePanel: "files", direction: "right" }
           : undefined,
     });
-  }
+  }, []);
   function hasBoard(s: Summary) {
     return (
       !!s.events.length ||
@@ -521,7 +521,7 @@ function App() {
     );
   }
 
-  function chatPane() {
+  const chatPane = useCallback(function chatPane() {
     const a = api.current;
     navigate(null);
     chooseChat(true);
@@ -542,7 +542,7 @@ function App() {
         : undefined,
     });
     a.getPanel("agent")?.api.setSize({ width: 390 });
-  }
+  }, []);
   const [msg, notice] = useState("");
   const [busy, loading] = useState(false);
   const api = useRef<DockviewApi | undefined>(undefined);
@@ -582,7 +582,7 @@ function App() {
   const input = useRef<HTMLInputElement>(null),
     camera = useRef<HTMLInputElement>(null);
   const key = "studyboard.layout.1." + vault?.id;
-  async function refresh() {
+  const refresh = useCallback(async () => {
     try {
       const r = await fetch("/api/files");
       if (!r.ok) throw Error();
@@ -618,7 +618,7 @@ function App() {
     } catch {
       notice("无法读取文件库，请检查服务后刷新。");
     }
-  }
+  }, []);
   useEffect(() => {
     paintTheme(theme);
     const flip = () => {
@@ -638,6 +638,7 @@ function App() {
   useEffect(() => {
     refresh();
     const timer = window.setInterval(() => {
+      if (document.hidden) return; // 后台标签页不做全量刷新
       if (!document.hidden) refresh();
     }, cfg.refreshMs);
     const focus = () => {
@@ -668,7 +669,7 @@ function App() {
       document.removeEventListener("visibilitychange", focus);
     };
   }, [cfg.refreshMs]);
-  function open(path: string, anchor = "") {
+  const open = useCallback(function open(path: string, anchor = "") {
     chooseChat(false);
     navigate(null);
     const reads = [path, ...recent.filter((f) => f !== path)].slice(0, 8);
@@ -701,7 +702,8 @@ function App() {
           : undefined,
     });
     a.getPanel("start")?.api.close();
-  }
+  }, [recent, vault?.id]);
+
   function explorer() {
     navigate(null);
     chooseChat(false);
@@ -758,17 +760,20 @@ function App() {
   return (
     <VideoProvider key={vault.id} notes={vault.overview.notes} files={vault.files}>
     <Vault.Provider
-      value={{
-        ...vault,
-        recent,
-        go,
-        chat,
-        open,
-        upload: () => input.current?.click(),
-        refresh,
-        settings: cfg,
-        patch,
-      }}
+      value={useMemo(
+        () => ({
+          ...vault,
+          recent,
+          go,
+          chat,
+          open,
+          upload: () => input.current?.click(),
+          refresh,
+          settings: cfg,
+          patch,
+        }),
+        [vault, recent, go, chat, open, cfg, patch, refresh],
+      )}
     >
       <header>
         <b>

@@ -558,17 +558,28 @@ func piSessionTurns(cwd string, keep int) []map[string]any {
 				q = strings.TrimSpace(q[i+len("用户提问："):])
 			}
 			if q != "" {
+				// 上一问若未被回答（中断回合），保留原样再开新问，不覆盖。
+				if pending != nil {
+					window = append(window, pending)
+					pending = nil
+					if len(window) > keep {
+						window = window[len(window)-keep:]
+					}
+				}
 				pending = map[string]any{"question": q, "files": []any{}}
 			}
 		case "assistant":
 			a := strings.TrimSpace(text(evt.Message.Content))
-			if pending != nil {
-				pending["reply"] = a
-				window = append(window, pending)
-				pending = nil
-				if len(window) > keep {
-					window = window[len(window)-keep:]
-				}
+			// 全工具模式下，回合内含工具调用的中间 assistant 消息（无正文）——
+			// 跳过它们，只有带正文的最终回答才与提问配对。
+			if a == "" || pending == nil {
+				continue
+			}
+			pending["reply"] = a
+			window = append(window, pending)
+			pending = nil
+			if len(window) > keep {
+				window = window[len(window)-keep:]
 			}
 		}
 	}

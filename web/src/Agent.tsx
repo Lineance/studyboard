@@ -1,4 +1,4 @@
-import { memo, useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
   AtSign,
@@ -105,29 +105,34 @@ export function useChat() {
       })
       .catch(() => {});
   }, [scope]);
-  function reset() {
-    if (busy) return;
+  // 最新值引用：稳定回调经由它读取当前状态，回调身份恒定不变，
+  // 上层得以用 useMemo 稳定上下文对象，避免无关状态引发全局重渲染。
+  const latest = useRef({ turns, refs, role, scope, busy, problem });
+  latest.current = { turns, refs, role, scope, busy, problem };
+  const reset = useCallback(() => {
+    if (latest.current.busy) return;
     history([]);
     attach([]);
     fail("");
     fetch("/api/agents/new", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role, dir: scope || "." }),
+      body: JSON.stringify({ role: latest.current.role, dir: latest.current.scope || "." }),
     }).catch(() => {});
-  }
-  function chooseRole(name: string) {
+  }, []);
+  const chooseRole = useCallback((name: string) => {
     select(name);
     remember("sb.chat.role", name);
-  }
-  function chooseScope(dir: string) {
+  }, []);
+  const chooseScope = useCallback((dir: string) => {
     setScope(dir);
     remember("sb.chat.scope", dir);
-  }
-  async function addFiles(files: FileList | null, refresh: () => void) {
-    if (!files?.length || busy) return;
+  }, []);
+  const addFiles = useCallback(async (files: FileList | null, refresh: () => void) => {
+    if (!files?.length || latest.current.busy) return;
+    const baseRefs = latest.current.refs;
     const batch = Array.from(files);
-    if (refs.length + batch.length > 12) {
+    if (baseRefs.length + batch.length > 12) {
       fail("每次最多 12 个文件。");
       return;
     }
@@ -144,8 +149,9 @@ export function useChat() {
       refresh();
       status("");
     }
-  }
-  async function send(refresh: () => void, text = ""): Promise<boolean> {
+  }, []);
+  const send = useCallback(async (refresh: () => void, text = ""): Promise<boolean> => {
+    const { turns, refs, role, scope, busy, problem } = latest.current;
     if (busy || problem || (!text.trim() && !refs.length)) return false;
     const question = text.trim() || "请讲解这份资料。";
     const turn = { question, files: refs };
@@ -172,8 +178,9 @@ export function useChat() {
     } finally {
       status("");
     }
-  }
-  async function stop() {
+  }, []);
+  const stop = useCallback(async () => {
+    const { busy, role, scope } = latest.current;
     if (!busy) return;
     try {
       await fetch("/api/agents/stop", {
@@ -182,28 +189,78 @@ export function useChat() {
         body: JSON.stringify({ role, dir: scope || "." }),
       });
     } catch {}
-  }
-  return {
-    role,
-    roles,
-    editable,
-    select: chooseRole,
-    turns,
-    refs,
-    attach,
-    busy,
-    error,
-    problem,
-    scope,
-    setScope: chooseScope,
-    reset,
-    addFiles,
-    send,
-    stop,
-  };
+  }, []);
+  return useMemo(
+    () => ({
+      role,
+      roles,
+      editable,
+      select: chooseRole,
+      turns,
+      refs,
+      attach,
+      busy,
+      error,
+      problem,
+      scope,
+      setScope: chooseScope,
+      reset,
+      addFiles,
+      send,
+      stop,
+    }),
+    [role, roles, editable, turns, refs, busy, error, problem, scope],
+  );
 }
 const refName = (f: string) =>
   f.endsWith("/") ? base(f.slice(0, -1)) + "/" : base(f);
+
+// 长历史一次性渲染几十条 KaTeX 回复会卡住主线程：
+// 回复先以纯文本呈现，滚动到视口附近再做完整渲染（一次性升级）。
+const LazyReply = memo(function LazyReply({
+  text,
+  files,
+  open,
+}: {
+  text: string;
+  files: string[];
+  open: (p: string, a?: string) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [rich, setRich] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (!("IntersectionObserver" in window)) {
+      setRich(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries)
+          if (e.isIntersecting) {
+            setRich(true);
+            io.disconnect();
+          }
+      },
+      { rootMargin: "300px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return (
+    <article ref={ref}>
+      {rich ? (
+        <RichText text={text} files={files} open={open} />
+      ) : (
+        <div className="plainreply">
+          {text.slice(0, 300)}
+          {text.length > 300 ? " …" : ""}
+        </div>
+      )}
+    </article>
+  );
+});
 
 const TurnView = memo(function TurnView({
   idx,
@@ -243,9 +300,7 @@ const TurnView = memo(function TurnView({
       </div>
       {turn.reply && (
         <>
-          <article>
-            <RichText text={turn.reply} files={files} open={open} />
-          </article>
+          <LazyReply text={turn.reply} files={files} open={open} />
           {items.length > 0 && (
             <div className="taskwrite">
               {saved ? (
