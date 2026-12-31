@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -37,7 +38,8 @@ type Scope struct {
 	RPCFlags []string
 }
 
-// Harness is a persistent-conversation adapter.
+// Harness is a persistent-conversation adapter. Backends with dedicated
+// registration implement their own protocol; everything else rides hc.
 type Harness interface {
 	Start(scope Scope) error
 	Send(userMsg string) error
@@ -45,6 +47,9 @@ type Harness interface {
 	Abort() error
 	NewSession() error
 	Close() error
+	// History reduces this backend's own persisted session for one working
+	// directory into chat turns; backends without durable sessions return nil.
+	History(cwd string) []map[string]any
 }
 
 // ---------- dedicated adapter: pi rpc over an hc terminal ----------
@@ -141,6 +146,12 @@ func (h *PiHarness) Send(userMsg string) error {
 }
 
 func (h *PiHarness) Events() <-chan AgentEvent { return h.events }
+
+// History reduces the newest on-disk pi session for cwd into chat turns;
+// pi journals one jsonl per directory under ~/.pi/agent/sessions.
+func (h *PiHarness) History(cwd string) []map[string]any {
+	return piSessionTurns(cwd, 40)
+}
 
 func (h *PiHarness) Abort() error {
 	h.mu.Lock()
@@ -429,6 +440,9 @@ func extractReply(text string) string {
 
 func (h *HcNativeHarness) Events() <-chan AgentEvent { return h.events }
 
+// History: hc-native backends keep no durable session this adapter can read.
+func (h *HcNativeHarness) History(cwd string) []map[string]any { return nil }
+
 func (h *HcNativeHarness) Abort() error {
 	cmd := exec.Command("hc", "interrupt", h.hcName())
 	cmd.Run()
@@ -457,7 +471,7 @@ func (h *HcNativeHarness) push(e AgentEvent) {
 	}
 }
 
-// ---------- 工具 ----------
+// ---------- helpers ----------
 
 // loadTemplateBody reads a hc template body from the config directory.
 func loadTemplateBody(name string) string {
@@ -475,4 +489,144 @@ func loadTemplateBody(name string) string {
 		return strings.TrimSpace(body)
 	}
 	return ""
+}
+
+// piSessionTurns pairs user questions with final answers from the newest pi
+// session whose first-line cwd matches; tool-call intermediates never pair.
+func piSessionTurns(cwd string, keep int) []map[string]any {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return []map[string]any{}
+	}
+	base := filepath.Join(home, ".pi", "agent", "sessions")
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return []map[string]any{}
+	}
+	var newest string
+	var newestMod time.Time
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		files, err := os.ReadDir(filepath.Join(base, e.Name()))
+		if err != nil {
+			continue
+		}
+		for _, f := range files {
+			if !strings.HasSuffix(f.Name(), ".jsonl") {
+				continue
+			}
+			path := filepath.Join(base, e.Name(), f.Name())
+			info, err := f.Info()
+			if err != nil || info.ModTime().Before(newestMod) {
+				continue
+			}
+			if b, err := os.ReadFile(path); err == nil {
+				line := b
+				if i := indexByte(b, '\n'); i >= 0 {
+					line = b[:i]
+				}
+				var head struct {
+					Type string `json:"type"`
+					Cwd  string `json:"cwd"`
+				}
+				if json.Unmarshal(line, &head) != nil || head.Type != "session" || filepath.Clean(head.Cwd) != filepath.Clean(cwd) {
+					continue
+				}
+				newest, newestMod = path, info.ModTime()
+			}
+		}
+	}
+	if newest == "" {
+		return []map[string]any{}
+	}
+	data, err := os.ReadFile(newest)
+	if err != nil {
+		return []map[string]any{}
+	}
+	type part struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	type msg struct {
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+	}
+	text := func(raw json.RawMessage) string {
+		if len(raw) == 0 {
+			return ""
+		}
+		if raw[0] == '"' {
+			var str string
+			if json.Unmarshal(raw, &str) == nil {
+				return str
+			}
+			return ""
+		}
+		var parts []part
+		if json.Unmarshal(raw, &parts) != nil {
+			return ""
+		}
+		var b strings.Builder
+		for _, p := range parts {
+			if p.Type == "text" {
+				b.WriteString(p.Text)
+			}
+		}
+		return b.String()
+	}
+	var window []map[string]any // keep at most `keep` turns (sliding window)
+	var pending map[string]any
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var evt struct {
+			Type    string `json:"type"`
+			Message *msg   `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &evt) != nil || evt.Type != "message" || evt.Message == nil {
+			continue
+		}
+		switch evt.Message.Role {
+		case "user":
+			// the composed prompt carries a 用户提问 marker; keep only the user input
+			q := strings.TrimSpace(text(evt.Message.Content))
+			if i := strings.Index(q, "用户提问："); i >= 0 {
+				q = strings.TrimSpace(q[i+len("用户提问："):])
+			}
+			if q != "" {
+				// keep an unanswered question as-is instead of overwriting it
+				if pending != nil {
+					window = append(window, pending)
+					pending = nil
+					if len(window) > keep {
+						window = window[len(window)-keep:]
+					}
+				}
+				pending = map[string]any{"question": q, "files": []any{}}
+			}
+		case "assistant":
+			a := strings.TrimSpace(text(evt.Message.Content))
+			// tool-call intermediates carry no text; only a final text answer pairs
+			if a == "" || pending == nil {
+				continue
+			}
+			pending["reply"] = a
+			window = append(window, pending)
+			pending = nil
+			if len(window) > keep {
+				window = window[len(window)-keep:]
+			}
+		}
+	}
+	if pending != nil && len(window) < keep {
+		window = append(window, pending)
+	}
+	if window == nil {
+		window = []map[string]any{}
+	}
+	return window
 }

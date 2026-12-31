@@ -13,8 +13,7 @@ import (
 	"time"
 )
 
-// scanCache 缓存最近一次扫描结果，以文件树指纹判断是否需要重扫。
-// 指纹 = WalkDir 只做 stat（不读文件），远快于含 YAML/goldmark 解析的全量扫描。
+// scanCache keeps the last scan; a stat-only WalkDir fingerprint decides when to rescan.
 type scanCache struct {
 	mu    sync.Mutex
 	fp    string

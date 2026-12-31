@@ -59,7 +59,7 @@ func appendTasks(a *app) http.HandlerFunc {
 			return
 		}
 		slash := filepath.FromSlash(in.Path)
-		// 追加为增内容操作：读取当前字节后校验未变再写，避免覆盖并发修改。
+		// append-only write: read, verify unchanged, then write back to survive concurrent edits.
 		data, err := readRaw(a.root, slash, 4<<20)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {

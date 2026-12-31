@@ -88,8 +88,7 @@ func setMastery(root *os.Root) http.HandlerFunc {
 			return
 		}
 		slash := filepath.FromSlash(in.Path)
-		// 无客户端锁：服务端 CAS 重试（读取→补丁→校验 mtime 未变→写回），
-		// 微秒级窗口外的并发编辑自动重读重试，点击方永远看不到 409。
+		// no client-side lock: the server CAS-retries (read, patch, verify mtime, write back) on conflict.
 		var mtime int64
 		applied := false
 		for attempt := 0; attempt < 3 && !applied; attempt++ {

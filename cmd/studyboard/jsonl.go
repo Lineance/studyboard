@@ -177,6 +177,9 @@ func (h *jsonlHarness) Events() <-chan AgentEvent {
 	return h.events
 }
 
+// History: codex and dsh journal inside their own tools; nothing to read here yet.
+func (h *jsonlHarness) History(cwd string) []map[string]any { return nil }
+
 func (h *jsonlHarness) stop(reset bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()

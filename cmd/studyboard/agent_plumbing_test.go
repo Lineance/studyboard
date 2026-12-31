@@ -160,9 +160,11 @@ func (f *fakeHarness) Send(msg string) error {
 }
 
 func (f *fakeHarness) Events() <-chan AgentEvent { return f.ch }
-func (f *fakeHarness) Abort() error              { f.stopped = true; return nil }
-func (f *fakeHarness) NewSession() error         { f.reset = true; return nil }
-func (f *fakeHarness) Close() error              { return nil }
+
+func (f *fakeHarness) History(cwd string) []map[string]any { return nil }
+func (f *fakeHarness) Abort() error                        { f.stopped = true; return nil }
+func (f *fakeHarness) NewSession() error                   { f.reset = true; return nil }
+func (f *fakeHarness) Close() error                        { return nil }
 
 func TestRunTurnWithFake(t *testing.T) {
 	mgr := NewAgentManager(t.TempDir(), false)

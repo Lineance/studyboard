@@ -392,7 +392,8 @@ func registerAgentRoutes(mux *http.ServeMux, m *AgentManager) {
 		respond(w, map[string]any{"stopped": true})
 	})
 
-	// GET /api/agents/history serves the persisted pi session of one course dir.
+	// GET /api/agents/history serves one course dir's persisted session via
+	// the role's own harness; backends without durable sessions answer empty.
 	mux.HandleFunc("GET /api/agents/history", func(w http.ResponseWriter, r *http.Request) {
 		dir := r.URL.Query().Get("dir")
 		if dir == "" {
@@ -408,7 +409,32 @@ func registerAgentRoutes(mux *http.ServeMux, m *AgentManager) {
 				return
 			}
 		}
-		respond(w, map[string]any{"turns": piSessionTurns(m.absDir(dir), 40)})
+		roles, err := m.Roles()
+		if err != nil {
+			http.Error(w, err.Error(), 503)
+			return
+		}
+		name := r.URL.Query().Get("role")
+		if name == "" {
+			name = "study"
+		}
+		var role *RoleInfo
+		for i := range roles {
+			if roles[i].Name == name {
+				role = &roles[i]
+				break
+			}
+		}
+		if role == nil {
+			http.Error(w, "未知角色，请刷新角色列表。", 400)
+			return
+		}
+		h, err := m.harnessFor(*role)
+		if err != nil {
+			http.Error(w, err.Error(), 503)
+			return
+		}
+		respond(w, map[string]any{"turns": h.History(m.absDir(dir))})
 	})
 
 	mux.HandleFunc("POST /api/agents/new", func(w http.ResponseWriter, r *http.Request) {
