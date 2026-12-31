@@ -229,7 +229,7 @@ function Explorer() {
       title: n.title || pretty(n.path.split("/").slice(-2, -1)[0]),
     }))
     .sort((a, b) => natural(a.title, b.title));
-  // 固定课程：选中后目录只显示该课程，选择跨会话记住。
+  // pinned course: the tree shows only that course; the choice survives reloads
   const [course, setCourse] = useState(() => {
     try {
       return localStorage.getItem("sb.explorer.course") ?? "";
@@ -638,7 +638,7 @@ function App() {
   useEffect(() => {
     refresh();
     const timer = window.setInterval(() => {
-      if (document.hidden) return; // 后台标签页不做全量刷新
+      if (document.hidden) return; // skip the full refresh in background tabs
       if (!document.hidden) refresh();
     }, cfg.refreshMs);
     const focus = () => {

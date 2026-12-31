@@ -223,7 +223,7 @@ func (m *AgentManager) runTurn(in *agentInstance, prompt string) (map[string]any
 			case "error":
 				return nil, errors.New(e.Text)
 			case "done":
-				// 上一代终端死亡时残留的 done：忽略，继续等本轮。
+				// a done left over from a dead terminal of the previous generation; keep waiting
 				if e.Gen != 0 && gen != 0 && e.Gen != gen {
 					continue
 				}
@@ -392,8 +392,7 @@ func registerAgentRoutes(mux *http.ServeMux, m *AgentManager) {
 		respond(w, map[string]any{"stopped": true})
 	})
 
-	// GET /api/agents/history?dir=… 读取该课程（cwd）在磁盘上的 pi 会话记录，
-	// 让前端刷新 / 切换后仍能看到每个 vault 的持久对话历史。
+	// GET /api/agents/history serves the persisted pi session of one course dir.
 	mux.HandleFunc("GET /api/agents/history", func(w http.ResponseWriter, r *http.Request) {
 		dir := r.URL.Query().Get("dir")
 		if dir == "" {
@@ -447,147 +446,4 @@ func (m *AgentManager) find(role, dir string) *agentInstance {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.inst[role+"\x00"+dir]
-}
-
-// ---------- pi 会话历史（~/.pi/agent/sessions） ----------
-
-// piSessionTurns 读取某 cwd 最近的 pi 会话，还原成前端对话回合。
-// 会话按 cwd 指纹存目录，目录里每个 jsonl 首行带有确切 cwd，以此匹配。
-func piSessionTurns(cwd string, keep int) []map[string]any {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return []map[string]any{}
-	}
-	base := filepath.Join(home, ".pi", "agent", "sessions")
-	entries, err := os.ReadDir(base)
-	if err != nil {
-		return []map[string]any{}
-	}
-	var newest string
-	var newestMod time.Time
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		files, err := os.ReadDir(filepath.Join(base, e.Name()))
-		if err != nil {
-			continue
-		}
-		for _, f := range files {
-			if !strings.HasSuffix(f.Name(), ".jsonl") {
-				continue
-			}
-			path := filepath.Join(base, e.Name(), f.Name())
-			info, err := f.Info()
-			if err != nil || info.ModTime().Before(newestMod) {
-				continue
-			}
-			if b, err := os.ReadFile(path); err == nil {
-				line := b
-				if i := indexByte(b, '\n'); i >= 0 {
-					line = b[:i]
-				}
-				var head struct {
-					Type string `json:"type"`
-					Cwd  string `json:"cwd"`
-				}
-				if json.Unmarshal(line, &head) != nil || head.Type != "session" || filepath.Clean(head.Cwd) != filepath.Clean(cwd) {
-					continue
-				}
-				newest, newestMod = path, info.ModTime()
-			}
-		}
-	}
-	if newest == "" {
-		return []map[string]any{}
-	}
-	data, err := os.ReadFile(newest)
-	if err != nil {
-		return []map[string]any{}
-	}
-	type part struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	type msg struct {
-		Role    string `json:"role"`
-		Content json.RawMessage `json:"content"`
-	}
-	text := func(raw json.RawMessage) string {
-		if len(raw) == 0 {
-			return ""
-		}
-		if raw[0] == '"' {
-			var str string
-			if json.Unmarshal(raw, &str) == nil {
-				return str
-			}
-			return ""
-		}
-		var parts []part
-		if json.Unmarshal(raw, &parts) != nil {
-			return ""
-		}
-		var b strings.Builder
-		for _, p := range parts {
-			if p.Type == "text" {
-				b.WriteString(p.Text)
-			}
-		}
-		return b.String()
-	}
-	var window []map[string]any // 最多保留 keep 个回合（滑窗）
-	var pending map[string]any
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "{") {
-			continue
-		}
-		var evt struct {
-			Type    string `json:"type"`
-			Message *msg   `json:"message"`
-		}
-		if json.Unmarshal([]byte(line), &evt) != nil || evt.Type != "message" || evt.Message == nil {
-			continue
-		}
-		switch evt.Message.Role {
-		case "user":
-			// 组合提示词里服务端拼的上下文以「用户提问：」标记真问题，只留用户输入。
-			q := strings.TrimSpace(text(evt.Message.Content))
-			if i := strings.Index(q, "用户提问："); i >= 0 {
-				q = strings.TrimSpace(q[i+len("用户提问："):])
-			}
-			if q != "" {
-				// 上一问若未被回答（中断回合），保留原样再开新问，不覆盖。
-				if pending != nil {
-					window = append(window, pending)
-					pending = nil
-					if len(window) > keep {
-						window = window[len(window)-keep:]
-					}
-				}
-				pending = map[string]any{"question": q, "files": []any{}}
-			}
-		case "assistant":
-			a := strings.TrimSpace(text(evt.Message.Content))
-			// 全工具模式下，回合内含工具调用的中间 assistant 消息（无正文）——
-			// 跳过它们，只有带正文的最终回答才与提问配对。
-			if a == "" || pending == nil {
-				continue
-			}
-			pending["reply"] = a
-			window = append(window, pending)
-			pending = nil
-			if len(window) > keep {
-				window = window[len(window)-keep:]
-			}
-		}
-	}
-	if pending != nil && len(window) < keep {
-		window = append(window, pending)
-	}
-	if window == nil {
-		window = []map[string]any{}
-	}
-	return window
 }

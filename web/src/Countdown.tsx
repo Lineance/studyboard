@@ -3,7 +3,7 @@ import { Timer, AlarmClock, Hourglass } from "lucide-react";
 import type { Event, Summary } from "./Schedule";
 import "./countdown.css";
 
-// 大屏考试倒计时：所有考试逐秒读数。
+// big-screen per-second countdowns for every exam.
 const pad2 = (n: number) => String(n).padStart(2, "0");
 const WEEK = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
@@ -20,7 +20,7 @@ function split(ms: number) {
   };
 }
 
-// 逐秒读数（复用在首页考试卡上）。
+// per-second readout, reused on the home exam cards
 export function LiveIn({ day, clock }: { day: string; clock?: string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

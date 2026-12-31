@@ -54,8 +54,7 @@ function remember(key: string, value: string) {
 }
 export function useChat() {
   const [editable, enable] = useState(false);
-  // 上次选的角色与课程范围持久化：每个 vault（课程）一个独立且持久的会话，
-  // 重开前端默认回到上次的课程。
+  // persist the last role and course scope: each course keeps its own session
   const [role, select] = useState(() => stored("sb.chat.role", "study"));
   const [roles, setRoles] = useState<ChatRole[]>([
     { name: "study", description: "学习问答", read_only: false },
@@ -77,13 +76,12 @@ export function useChat() {
           setRoles(d.roles);
           if (!d.roles.some((x: ChatRole) => x.name === role)) select(d.roles[0].name);
         }
-        // 课程范围只在库内有效：固定值失效时回到整个 Vault。
+        // a stored scope only survives inside the vault; fall back to the whole vault when gone
         if (scope && !d.courses?.some((k: { dir: string }) => k.dir === scope)) setScope("");
       })
       .catch(() => setProblem("无法连接工作区。"));
   }, []);
-  // 每门课的持久会话在服务端 pi 进程里：加载/切换课程时拉取该课的历史，
-  // 刷新页面、换浏览器都能看到之前的对话。回复进行中不拉取，避免覆盖。
+  // the persistent per-course session lives in the server pi process; fetch its history on load/scope change
   const busyRef = useRef(false);
   useEffect(() => {
     busyRef.current = !!busy;
@@ -105,8 +103,7 @@ export function useChat() {
       })
       .catch(() => {});
   }, [scope]);
-  // 最新值引用：稳定回调经由它读取当前状态，回调身份恒定不变，
-  // 上层得以用 useMemo 稳定上下文对象，避免无关状态引发全局重渲染。
+  // latest-ref: stable callbacks read current state through it so identities never change
   const latest = useRef({ turns, refs, role, scope, busy, problem });
   latest.current = { turns, refs, role, scope, busy, problem };
   const reset = useCallback(() => {
@@ -215,8 +212,7 @@ export function useChat() {
 const refName = (f: string) =>
   f.endsWith("/") ? base(f.slice(0, -1)) + "/" : base(f);
 
-// 长历史一次性渲染几十条 KaTeX 回复会卡住主线程：
-// 回复先以纯文本呈现，滚动到视口附近再做完整渲染（一次性升级）。
+// rendering dozens of KaTeX replies at once stalls the main thread; start as plain text, upgrade near the viewport
 const LazyReply = memo(function LazyReply({
   text,
   files,
@@ -329,7 +325,7 @@ type Props = {
 export function Agent({ chat: c, files, overview, refresh, open }: Props) {
   const [saved, setSaved] = useState<number[]>([]);
   const [saveErr, setSaveErr] = useState("");
-  // 草稿是输入框的局部状态：留在顶层会让每个按键都重渲染整个工作区。
+  // the draft is textarea-local state; hoisting it would re-render the whole workspace per keystroke
   const [draft, setDraft] = useState("");
   const fire = () => {
     const text = draft;

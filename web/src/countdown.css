@@ -1,4 +1,4 @@
-/* 大屏考试倒计时 —— 独立深色配电屏风格，不随主题切换。 */
+/* big-screen countdown: standalone dark palette, independent of the theme */
 .bigscreen {
   min-height: 100%;
   display: flex;

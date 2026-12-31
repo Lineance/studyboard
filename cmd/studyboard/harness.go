@@ -25,7 +25,7 @@ type AgentEvent struct {
 	Tool   string `json:"tool,omitempty"`
 	Detail string `json:"detail,omitempty"`
 	Done   bool   `json:"done,omitempty"`
-	Gen    uint64 `json:"-"` // 终端代际：旧终端残留事件不参与新一轮判定
+	Gen    uint64 `json:"-"` // terminal generation; stale events never match the live one
 }
 
 // Scope is one agent instance: dir is the session key, Name the hc terminal name.
@@ -58,7 +58,7 @@ type PiHarness struct {
 	stream *hcStream
 	events chan AgentEvent
 	seq    int
-	gen    uint64 // 每次 Start/重连递增；用于丢弃上一代终端的残留事件
+	gen    uint64 // bumped on every Start/reconnect to tag live events
 }
 
 func NewPiHarness(api *hcClient) (*PiHarness, error) {
@@ -102,11 +102,10 @@ func (h *PiHarness) Start(scope Scope) error {
 		return err
 	}
 	h.stream = stream
-	// 新一代终端：递增代际并清空上一代残留在通道里的事件
-	// （典型如终端被杀时旧 readLoop 推入的 done，会把下一轮提前判空）。
+	// new terminal generation: bump gen and drop stale channel events
 	h.gen++
 	gen := h.gen
-	drain:
+drain:
 	for {
 		select {
 		case <-h.events:
@@ -119,8 +118,7 @@ func (h *PiHarness) Start(scope Scope) error {
 }
 
 // Send writes one JSONL prompt to pi stdin (protocol-level, not hc send).
-// Generation reports the current terminal generation:每次重连递增。
-// 调用方用它丢弃上一代终端死时残留的事件（如滞后 done）。
+// Generation reports the terminal generation; callers drop leftovers from dead terminals by it.
 func (h *PiHarness) Generation() uint64 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -194,7 +192,7 @@ func (h *PiHarness) readLoop(stream *hcStream, gen uint64) {
 		data := stream.read(h.api, time.Second)
 		if data == nil {
 			if closed, _ := stream.closedReason(); closed {
-				// 只有当前代的关闭才算本轮结束；旧代关闭事件被 gen 过滤。
+				// only the current generation's close ends this turn; older ones are gen-filtered
 				push(AgentEvent{Type: "done", Done: true})
 				return
 			}

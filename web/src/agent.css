@@ -177,7 +177,7 @@ article[data-missing]:before {
   color: var(--danger-text);
 }
 
-/* 历史回复的纯文本占位：滚动到视口附近才升级为完整渲染 */
+/* plain-text placeholder for history replies, upgraded near the viewport */
 .plainreply {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
