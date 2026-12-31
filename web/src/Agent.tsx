@@ -63,7 +63,6 @@ export function useChat() {
   ]);
   const [turns, history] = useState<Turn[]>([]);
   const [scope, setScope] = useState(() => stored("sb.chat.scope", ""));
-  const [draft, write] = useState("");
   const [refs, attach] = useState<string[]>([]);
   const [busy, status] = useState("");
   const [error, fail] = useState("");
@@ -83,10 +82,32 @@ export function useChat() {
       })
       .catch(() => setProblem("无法连接工作区。"));
   }, []);
+  // 每门课的持久会话在服务端 pi 进程里：加载/切换课程时拉取该课的历史，
+  // 刷新页面、换浏览器都能看到之前的对话。回复进行中不拉取，避免覆盖。
+  const busyRef = useRef(false);
+  useEffect(() => {
+    busyRef.current = !!busy;
+  }, [busy]);
+  useEffect(() => {
+    const dir = scope || ".";
+    fetch("/api/agents/history?dir=" + encodeURIComponent(dir))
+      .then((r) => (r.ok ? r.json() : Promise.reject(Error(String(r.status)))))
+      .then((d) => {
+        if (busyRef.current) return;
+        const turns: Turn[] = (d.turns || []).map(
+          (t: { question: string; reply?: string }) => ({
+            question: t.question,
+            files: [],
+            reply: t.reply,
+          }),
+        );
+        history(turns);
+      })
+      .catch(() => {});
+  }, [scope]);
   function reset() {
     if (busy) return;
     history([]);
-    write("");
     attach([]);
     fail("");
     fetch("/api/agents/new", {
@@ -124,13 +145,12 @@ export function useChat() {
       status("");
     }
   }
-  async function send(refresh: () => void) {
-    if (busy || problem || (!draft.trim() && !refs.length)) return;
-    const question = draft.trim() || "请讲解这份资料。";
+  async function send(refresh: () => void, text = ""): Promise<boolean> {
+    if (busy || problem || (!text.trim() && !refs.length)) return false;
+    const question = text.trim() || "请讲解这份资料。";
     const turn = { question, files: refs };
     history([...turns, turn]);
     status("正在思考…");
-    write("");
     attach([]);
     fail("");
     try {
@@ -143,11 +163,12 @@ export function useChat() {
       const data = await r.json();
       history([...turns, { ...turn, reply: data.text }]);
       if (role === "ingest" || role === "curator") refresh();
+      return true;
     } catch (e) {
       history(turns);
-      write(draft);
       attach(refs);
       fail(e instanceof Error ? e.message : String(e));
+      return false;
     } finally {
       status("");
     }
@@ -168,8 +189,6 @@ export function useChat() {
     editable,
     select: chooseRole,
     turns,
-    draft,
-    write,
     refs,
     attach,
     busy,
@@ -255,6 +274,16 @@ type Props = {
 export function Agent({ chat: c, files, overview, refresh, open }: Props) {
   const [saved, setSaved] = useState<number[]>([]);
   const [saveErr, setSaveErr] = useState("");
+  // 草稿是输入框的局部状态：留在顶层会让每个按键都重渲染整个工作区。
+  const [draft, setDraft] = useState("");
+  const fire = () => {
+    const text = draft;
+    if (!text.trim() && !c.refs.length) return;
+    setDraft("");
+    c.send(refresh, text).then((ok) => {
+      if (!ok) setDraft(text);
+    });
+  };
   useEffect(() => {
     setSaved([]);
     setSaveErr("");
@@ -291,7 +320,7 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
     const el = list.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [c.turns, c.busy, c.error]);
-  const mention = c.draft.match(/(?:^|\s)@([^@\n]*)$/);
+  const mention = draft.match(/(?:^|\s)@([^@\n]*)$/);
   const [search, ...anchors] = (mention?.[1] ?? "").split("#");
   const dirs = mention
     ? Array.from(
@@ -344,7 +373,7 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
       const hit = courses.find((k) => path.startsWith(k.dir + "/"));
       if (hit) c.setScope(hit.dir);
     }
-    c.write(c.draft.slice(0, c.draft.lastIndexOf("@")));
+    setDraft(draft.slice(0, draft.lastIndexOf("@")));
     input.current?.focus();
   }
   const editing = c.role === "ingest" || c.role === "curator";
@@ -396,7 +425,13 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
             已延续
           </span>
         )}
-        <button title="新建对话" disabled={controlsDisabled} onClick={c.reset}>
+        <button
+          title="新建对话"
+          disabled={controlsDisabled}
+          onClick={() => {
+            c.reset();
+            setDraft("");
+          }}>
           <Plus />
           新对话
         </button>
@@ -466,8 +501,8 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
           rows={2}
           disabled={controlsDisabled}
           placeholder="输入问题，@ 引用资料…"
-          value={c.draft}
-          onChange={(e) => c.write(e.target.value)}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
           onPaste={(e) => {
             if (e.clipboardData.files.length) {
               e.preventDefault();
@@ -483,7 +518,7 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
             ) {
               e.preventDefault();
               if (mention && results.length) choose(results[0]);
-              else c.send(refresh);
+              else fire();
             }
           }}
         />
@@ -527,7 +562,7 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
             disabled={controlsDisabled}
             title="引用资料"
             onClick={() => {
-              c.write(c.draft + (c.draft ? " @" : "@"));
+              setDraft(draft + (draft ? " @" : "@"));
               input.current?.focus();
             }}
           >
@@ -546,12 +581,8 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
           <button
             className="action"
             title="发送"
-            disabled={
-              controlsDisabled ||
-              !!c.problem ||
-              (!c.draft.trim() && !c.refs.length)
-            }
-            onClick={() => c.send(refresh)}
+            disabled={controlsDisabled || !!c.problem || (!draft.trim() && !c.refs.length)}
+            onClick={fire}
           >
             <ArrowUp />
           </button>
